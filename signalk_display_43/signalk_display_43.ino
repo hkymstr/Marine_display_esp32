@@ -28,7 +28,7 @@
 #include "esp_lcd_panel_rgb.h"
 
 #define USE_CUSTOM_FONTS 0
-#define DISPLAY_TEST 1      // color bars for 2 s at startup (set 0 once the display works)
+#define DISPLAY_TEST 0      // 1 = color bars for 2 s at startup (quick panel check)
 #define USE_BOUNCE_BUFFER 0 // 1 = steadier picture under heavy WiFi, but can crash when flash is written
 #if USE_CUSTOM_FONTS
 LV_FONT_DECLARE(font_big_72);

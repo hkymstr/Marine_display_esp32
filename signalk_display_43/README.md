@@ -15,7 +15,9 @@ This sketch is self-contained. It drives the RGB panel (ESP-IDF `esp_lcd`), the 
 - **Display mode:** tap the compass to cycle Auto → Day → Night
 - **Setup tab:** WiFi name and password (with network scan), plus Signal K host and port, entered on screen and saved to flash
 
-> Status: not yet tested on hardware. Pins and timings are taken from Waveshare's published pinout for the 4.3.
+> **Status:** tested on hardware. It boots, connects over WiFi, and streams from Signal K.
+>
+> **📘 Step-by-step programming guide: [PROGRAMMING.md](PROGRAMMING.md)**. Always program through the USB-C port labeled **UART**, with **USB CDC On Boot: Disabled** and **PSRAM: OPI PSRAM**.
 
 ## 1. Arduino IDE setup (one time)
 
@@ -28,8 +30,7 @@ This sketch is self-contained. It drives the RGB panel (ESP-IDF `esp_lcd`), the 
    | **ArduinoJson** (Benoit Blanchon) | 7.x |
    | **WebSockets** (Markus Sattler) | 2.4+ |
 
-3. **lv_conf.h:** copy `lv_conf.h` from this folder to
-   `Documents\Arduino\libraries\lv_conf.h`
+3. **lv_conf.h:** copy `lv_conf.h` from this folder to `<sketchbook>\libraries\lv_conf.h`. Find the sketchbook folder in File → Preferences; with OneDrive it's `OneDrive\Documents\Arduino`.
    It goes *next to* the `lvgl` folder, not inside it.
 
 ## 2. Board settings (Tools menu)
@@ -37,11 +38,11 @@ This sketch is self-contained. It drives the RGB panel (ESP-IDF `esp_lcd`), the 
 | Setting | Value |
 |---|---|
 | Board | ESP32S3 Dev Module |
-| USB CDC On Boot | Enabled |
-| Flash Size | 8MB (16MB if your board has it) |
-| Partition Scheme | Huge APP (3MB No OTA/1MB SPIFFS) |
+| USB CDC On Boot | **Disabled** (use the **UART** USB-C port) |
+| Flash Size | 8MB |
+| Partition Scheme | 8M with spiffs (3MB APP/1.5MB SPIFFS) |
 | PSRAM | **OPI PSRAM** |
-| Port | the board's COM port |
+| Port | COM port of the **UART** USB-C socket |
 
 ## 3. Upload and configure
 

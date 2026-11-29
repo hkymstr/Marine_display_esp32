@@ -5,7 +5,7 @@ A standalone NMEA 2000 instrument display built on the **Waveshare ESP32-S3-Touc
 > **Status:** first draft, not yet compiled or tested on hardware. Check the CAN pins (see [Configuration](#configuration)) before you connect it to a live backbone.
 
 
-> **Branch `waveshare-4.3-signalk`:** adds `signalk_display_43/`, a standalone WiFi/Signal K build for the original **Waveshare ESP32-S3-Touch-LCD-4.3**. It includes its own display and touch drivers, so no Waveshare demo code is needed. See [`signalk_display_43/README.md`](signalk_display_43/README.md).
+> **Branch `waveshare-4.3-signalk`:** adds `signalk_display_43/`, a standalone WiFi/Signal K build for the original **Waveshare ESP32-S3-Touch-LCD-4.3**. It includes its own display and touch drivers, so no Waveshare demo code is needed. Tested on hardware. See [`signalk_display_43/README.md`](signalk_display_43/README.md), and [`signalk_display_43/PROGRAMMING.md`](signalk_display_43/PROGRAMMING.md) for step-by-step programming.
 
 ---
 
