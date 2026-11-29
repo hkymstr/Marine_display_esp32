@@ -47,7 +47,6 @@ A touch-screen boat instrument display for the **Waveshare ESP32-S3-Touch-LCD-4.
 ```
 marine_display/
   marine_display.ino   Main sketch (both boards, both data sources)
-  types.h              Shared structs (needed because of Arduino IDE auto-prototypes)
   lv_conf.h            LVGL 8.4 config: copy to <sketchbook>\libraries\
 docs/
   PROGRAMMING.md       Step-by-step programming guide

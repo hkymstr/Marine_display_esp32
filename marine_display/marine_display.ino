@@ -31,7 +31,6 @@
 #include <N2kMessages.h>
 #include "driver/twai.h"
 #include <lvgl.h>
-#include "types.h"
 #include <math.h>
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_rgb.h"
@@ -75,6 +74,15 @@ const uint8_t N2K_ENGINE_INST = 0;
 #define CAN_RX_PIN GPIO_NUM_19
 #endif
 
+// ======================= SHARED TYPES =======================
+// Defined here, before the first function, so the Arduino IDE's auto-generated
+// prototypes (inserted just above the first function) can see them.
+struct Val {                     // a value from the bus/server, stale after 5 s
+  double v = NAN; uint32_t t = 0;
+  bool ok() const { return !isnan(v) && (millis() - t) < 5000; }
+};
+struct Tile { lv_obj_t *box, *title, *val, *unit; };   // one readout tile
+
 // ======================= SETTINGS (saved in flash) =======================
 enum Source : uint8_t { SRC_WIFI = 0, SRC_CAN = 1 };
 enum Mode : uint8_t { AUTO = 0, DAY = 1, NIGHT = 2 };
@@ -115,7 +123,6 @@ void saveSettings() {
 }
 
 // ======================= DATA (SI units, same for both sources) =======================
-// struct Val is defined in types.h
 inline void setV(Val& x, double v) { if (!isnan(v) && !N2kIsNA(v)) { x.v = v; x.t = millis(); } }
 
 Val hdgT, hdgM, varM, stw, sog, cogT, aws, awa, twsS, twaS, depth;
