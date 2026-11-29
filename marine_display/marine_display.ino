@@ -279,7 +279,9 @@ class tNMEA2000_twai : public tNMEA2000 {
   }
  protected:
   bool CANOpen() override {
-    twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(txPin, rxPin, TWAI_MODE_NORMAL);
+    // LISTEN_ONLY: the controller never drives the bus -- not even ACK bits -- so a fault
+    // in this display can't disturb the NMEA 2000 network.
+    twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(txPin, rxPin, TWAI_MODE_LISTEN_ONLY);
     g.rx_queue_len = 64; g.tx_queue_len = 16;
     twai_timing_config_t t = TWAI_TIMING_CONFIG_250KBITS();
     twai_filter_config_t f = TWAI_FILTER_CONFIG_ACCEPT_ALL();
