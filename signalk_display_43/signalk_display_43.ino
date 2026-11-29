@@ -47,8 +47,9 @@ const int  UTC_OFFSET_H  = -8;          // fallback day/night from GPS time (PST
 const int  DAY_START_H   = 7, DAY_END_H = 18;
 
 // Signal K paths that vary boat to boat -- check the Data Browser and edit
-#define BATT_HOUSE "electrical.batteries.0"
-#define BATT_START "electrical.batteries.1"
+#define BATT_HOUSE "electrical.batteries.House"          // INA3221 channels on this boat
+#define BATT_SOLAR "electrical.batteries.Solar"
+#define BATT_PI    "electrical.batteries.Open_Plotter"
 #define ENGINE     "propulsion.port"    // N2K engine instance 0 often appears as "port"
 #define DEPTH_PATH "environment.depth.belowTransducer"
 
@@ -59,9 +60,9 @@ struct Val {
 };
 
 Val hdgT, hdgM, stw, sog, cogT, tws, twa, depth;
-Val houseV, houseA, houseSoc, startV;
+Val houseV, houseA, solarV, solarA, piV, piA;
 Val rpmHz, coolantK, oilPa, runS;
-Val waterK, airK, engRoomK, fridgeK;
+Val waterK, airK, humidity, pressurePa;
 
 struct Sub { const char* path; Val* val; };
 Sub subs[] = {
@@ -75,22 +76,26 @@ Sub subs[] = {
   {DEPTH_PATH, &depth},
   {BATT_HOUSE ".voltage", &houseV},
   {BATT_HOUSE ".current", &houseA},
-  {BATT_HOUSE ".capacity.stateOfCharge", &houseSoc},
-  {BATT_START ".voltage", &startV},
+  {BATT_SOLAR ".voltage", &solarV},
+  {BATT_SOLAR ".current", &solarA},
+  {BATT_PI ".voltage", &piV},
+  {BATT_PI ".current", &piA},
   {ENGINE ".revolutions", &rpmHz},
   {ENGINE ".temperature", &coolantK},
   {ENGINE ".oilPressure", &oilPa},
   {ENGINE ".runTime", &runS},
   {"environment.water.temperature", &waterK},
   {"environment.outside.temperature", &airK},
-  {"environment.inside.engineRoom.temperature", &engRoomK},
-  {"environment.inside.refrigerator.temperature", &fridgeK},
+  {"environment.inside.relativeHumidity", &humidity},   // ratio 0..1
+  {"environment.outside.pressure", &pressurePa},
 };
 const int NSUBS = sizeof(subs) / sizeof(subs[0]);
 
 // day/night inputs
 char sunState[12] = "";  uint32_t sunT = 0;   // environment.sun (signalk-derived-data)
 int  gpsHourUtc = -1;    uint32_t gpsT = 0;   // navigation.datetime
+double gpsUnix = NAN;                         // full GPS time (seconds since 1970)
+double posLat = NAN, posLon = NAN; uint32_t posT = 0;   // navigation.position
 
 WebSocketsClient ws;
 
@@ -103,12 +108,38 @@ void subscribe() {
     JsonObject o = arr.add<JsonObject>();
     o["path"] = subs[i].path; o["period"] = UPDATE_MS; o["policy"] = "fixed";
   }
-  for (const char* p : {"environment.sun", "navigation.datetime"}) {
+  for (const char* p : {"environment.sun", "navigation.datetime", "navigation.position"}) {
     JsonObject o = arr.add<JsonObject>();
     o["path"] = p; o["period"] = 60000; o["policy"] = "fixed";
   }
   String s; serializeJson(doc, s);
   ws.sendTXT(s);
+}
+
+// days since 1970-01-01 for a civil date (Howard Hinnant's algorithm)
+long daysFromCivil(int y, int m, int d) {
+  y -= m <= 2;
+  long era = (y >= 0 ? y : y - 399) / 400;
+  unsigned yoe = (unsigned)(y - era * 400);
+  unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return era * 146097L + (long)doe - 719468L;
+}
+
+// sun elevation (degrees) from position + UTC time, low-precision ephemeris
+double sunElevationDeg(double latDeg, double lonDeg, double unixSec) {
+  const double D2R = M_PI / 180;
+  double d = unixSec / 86400.0 - 10957.5;                 // days since J2000
+  double g = fmod(357.529 + 0.98560028 * d, 360) * D2R;
+  double q = fmod(280.459 + 0.98564736 * d, 360);
+  double L = (q + 1.915 * sin(g) + 0.020 * sin(2 * g)) * D2R;
+  double e = (23.439 - 0.00000036 * d) * D2R;
+  double ra = atan2(cos(e) * sin(L), cos(L));
+  double dec = asin(sin(e) * sin(L));
+  double gmst = fmod(18.697374558 + 24.06570982441908 * d, 24);
+  double ha = (gmst * 15 + lonDeg) * D2R - ra;
+  double la = latDeg * D2R;
+  return asin(sin(la) * sin(dec) + cos(la) * cos(dec) * cos(ha)) / D2R;
 }
 
 void handleDelta(uint8_t* payload, size_t len) {
@@ -125,7 +156,18 @@ void handleDelta(uint8_t* payload, size_t len) {
       }
       if (!strcmp(p, "navigation.datetime")) {          // "2026-11-28T23:40:00.000Z"
         const char* s = v["value"] | "";
-        if (strlen(s) >= 13) { gpsHourUtc = atoi(s + 11); gpsT = millis(); }
+        int Y, M, D, h, m, sec;
+        if (sscanf(s, "%d-%d-%dT%d:%d:%d", &Y, &M, &D, &h, &m, &sec) == 6) {
+          gpsHourUtc = h; gpsT = millis();
+          gpsUnix = daysFromCivil(Y, M, D) * 86400.0 + h * 3600 + m * 60 + sec;
+        }
+        continue;
+      }
+      if (!strcmp(p, "navigation.position")) {
+        JsonObject o = v["value"];
+        if (!o.isNull() && o["latitude"].is<double>() && o["longitude"].is<double>()) {
+          posLat = o["latitude"]; posLon = o["longitude"]; posT = millis();
+        }
         continue;
       }
       if (!v["value"].is<double>()) continue;
@@ -154,6 +196,11 @@ bool isNightNow() {
   if (mode == NIGHT) return true;
   if (sunT && millis() - sunT < 15UL * 60 * 1000)   // trust the sun state if recent
     return strcmp(sunState, "day") && strcmp(sunState, "sunrise") && strcmp(sunState, "sunset");
+  if (!isnan(gpsUnix) && !isnan(posLat) && millis() - gpsT < 3600000UL) {
+    double now = gpsUnix + (millis() - gpsT) / 1000.0;
+    double el = sunElevationDeg(posLat, posLon, now);
+    return (th == &DARK) ? el < 0 : el < -3;        // hysteresis around sunset/sunrise
+  }
   if (gpsHourUtc >= 0) {
     int h = ((gpsHourUtc + UTC_OFFSET_H) % 24 + 24) % 24;
     return h < DAY_START_H || h >= DAY_END_H;
@@ -174,7 +221,7 @@ Tile tiles[20]; int nTiles = 0;
 // Boat page tiles
 Tile *tBsp, *tTws, *tTwa, *tDep;
 // 2x2 page tiles
-Tile *tHV, *tHA, *tSoc, *tSV, *tRpm, *tCool, *tOil, *tHrs, *tWat, *tAir, *tEng, *tFrg;
+Tile *tHV, *tHA, *tSolV, *tSolA, *tPiV, *tPiA, *tRpm, *tCool, *tOil, *tHrs, *tWat, *tAir, *tHum, *tPres;
 
 Tile* addTile(lv_obj_t* page, int x, int y, int w, int h, const char* title,
               const char* unit, const lv_font_t* font) {
@@ -225,10 +272,13 @@ static void drawTriangle(lv_draw_ctx_t* ctx, lv_coord_t cx, lv_coord_t cy, float
   lv_draw_polygon(ctx, &d, pts, 3);
 }
 
-double headingDeg(bool& isTrue) {
-  isTrue = hdgT.ok();
-  const Val& h = isTrue ? hdgT : hdgM;
-  return h.ok() ? h.v * 180.0 / M_PI : NAN;
+bool usingCog = false;
+double headingDeg(bool& isTrue) {   // heading if available, otherwise COG (true)
+  usingCog = false;
+  if (hdgT.ok()) { isTrue = true;  return hdgT.v * 180.0 / M_PI; }
+  if (hdgM.ok()) { isTrue = false; return hdgM.v * 180.0 / M_PI; }
+  if (cogT.ok()) { isTrue = true; usingCog = true; return cogT.v * 180.0 / M_PI; }
+  isTrue = false; return NAN;
 }
 
 static void compassDraw(lv_event_t* e) {
@@ -321,12 +371,19 @@ void buildUi() {
     for (int i = 0; i < 4; i++)
       *out[i] = addTile(pg, 6 + (i % 2) * 399, 6 + (i / 2) * 201, 389, 197, t[i], u[i], FONT_HUGE);
   };
-  const char* eT[] = {"HOUSE V", "HOUSE A", "HOUSE SOC", "START V"}; const char* eU[] = {"V", "A", "", "V"};
-  Tile** eO[] = {&tHV, &tHA, &tSoc, &tSV};      grid("Electrical", eT, eU, eO);
+  // Electrical: 3 columns (House | Solar | OpenPlotter) x 2 rows (volts, amps)
+  {
+    lv_obj_t* pg = addPage("Electrical");
+    const char* t[] = {"HOUSE V", "SOLAR V", "PI V", "HOUSE A", "SOLAR A", "PI A"};
+    const char* u[] = {"V", "V", "V", "A", "A", "A"};
+    Tile** o[] = {&tHV, &tSolV, &tPiV, &tHA, &tSolA, &tPiA};
+    for (int i = 0; i < 6; i++)
+      *o[i] = addTile(pg, 6 + (i % 3) * 264, 6 + (i / 3) * 201, 260, 197, t[i], u[i], FONT_HUGE);
+  }
   const char* gT[] = {"RPM", "COOLANT", "OIL PRESS", "HOURS"};      const char* gU[] = {"", "F", "psi", "h"};
   Tile** gO[] = {&tRpm, &tCool, &tOil, &tHrs};  grid("Engine", gT, gU, gO);
-  const char* mT[] = {"WATER", "AIR", "ENGINE RM", "FRIDGE"};       const char* mU[] = {"F", "F", "F", "F"};
-  Tile** mO[] = {&tWat, &tAir, &tEng, &tFrg};   grid("Temperature", mT, mU, mO);
+  const char* mT[] = {"AIR", "HUMIDITY", "PRESSURE", "WATER"};      const char* mU[] = {"F", "%", "mbar", "F"};
+  Tile** mO[] = {&tAir, &tHum, &tPres, &tWat};  grid("Temperature", mT, mU, mO);
 }
 
 void applyTheme() {
@@ -385,15 +442,17 @@ void refreshUi(lv_timer_t*) {
   bool isTrue; double hdg = headingDeg(isTrue);
   if (!isnan(hdg)) {
     lv_label_set_text_fmt(hdgLbl, "%03.0f\xC2\xB0", fmod(hdg + 360.0, 360.0));
-    lv_label_set_text(hdgSub, isTrue ? "HDG  T" : "HDG  M");
+    lv_label_set_text(hdgSub, usingCog ? "COG  T" : (isTrue ? "HDG  T" : "HDG  M"));
   } else { lv_label_set_text(hdgLbl, "--"); lv_label_set_text(hdgSub, "HDG"); }
   lv_obj_invalidate(compass);   // redraw arrow/markers at 2 Hz
 
   // Electrical
-  setVal(tHV, houseV, 1, 0, "%.2f");
-  setVal(tHA, houseA, 1, 0, "%.1f");
-  setVal(tSoc, houseSoc, 100, 0, "%.0f%%");
-  setVal(tSV, startV, 1, 0, "%.2f");
+  setVal(tHV,   houseV, 1, 0, "%.2f");
+  setVal(tHA,   houseA, 1, 0, "%.2f");
+  setVal(tSolV, solarV, 1, 0, "%.2f");
+  setVal(tSolA, solarA, 1, 0, "%.2f");
+  setVal(tPiV,  piV,    1, 0, "%.2f");
+  setVal(tPiA,  piA,    1, 0, "%.2f");
 
   // Engine (revolutions are Hz in Signal K)
   setVal(tRpm, rpmHz, 60, 0, "%.0f");
@@ -402,10 +461,10 @@ void refreshUi(lv_timer_t*) {
   setVal(tHrs, runS, 1.0 / 3600, 0, "%.0f");
 
   // Temperature
-  setVal(tWat, waterK,   K2F_S, K2F_O, "%.0f\xC2\xB0");
-  setVal(tAir, airK,     K2F_S, K2F_O, "%.0f\xC2\xB0");
-  setVal(tEng, engRoomK, K2F_S, K2F_O, "%.0f\xC2\xB0");
-  setVal(tFrg, fridgeK,  K2F_S, K2F_O, "%.0f\xC2\xB0");
+  setVal(tAir,  airK,       K2F_S, K2F_O, "%.1f\xC2\xB0");
+  setVal(tHum,  humidity,   100,   0,     "%.0f");
+  setVal(tPres, pressurePa, 0.01,  0,     "%.1f");
+  setVal(tWat,  waterK,     K2F_S, K2F_O, "%.0f\xC2\xB0");
 }
 
 // ======================= BOARD DRIVERS (Waveshare ESP32-S3-Touch-LCD-4.3) =======================

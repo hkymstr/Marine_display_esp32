@@ -6,7 +6,12 @@ This sketch is self-contained. It drives the RGB panel (ESP-IDF `esp_lcd`), the 
 
 - **Signal K server:** `192.168.50.121:3000`, set in the sketch
 - **Update rate:** 2 Hz
-- **Tabs:** Boat · Electrical · Engine · Temperature
+- **Tabs:**
+  - **Boat:** speed (STW, or SOG when there's no log), TWS, TWA, depth, and the compass. The compass uses heading, or COG when there's no compass on the boat.
+  - **Electrical:** House, Solar, and OpenPlotter volts and amps (INA3221)
+  - **Engine:** RPM, coolant temperature, oil pressure, hours
+  - **Temperature:** air °F, humidity %, pressure mbar (BME280), and water °F
+- **Day/night:** worked out from the sun's height, using GPS position and time from Signal K
 - **Display mode:** tap the compass to cycle Auto → Day → Night
 
 > Status: not yet tested on hardware. Pins and timings are taken from Waveshare's published pinout for the 4.3.
@@ -67,8 +72,9 @@ If upload fails to connect, hold **BOOT**, tap **RESET**, release BOOT, and uplo
 - **Path names:** check the **Data Browser** for your battery, engine, and depth paths, and edit them near the top of the sketch:
 
   ```cpp
-  #define BATT_HOUSE "electrical.batteries.0"
-  #define BATT_START "electrical.batteries.1"
+  #define BATT_HOUSE "electrical.batteries.House"
+  #define BATT_SOLAR "electrical.batteries.Solar"
+  #define BATT_PI    "electrical.batteries.Open_Plotter"
   #define ENGINE     "propulsion.port"
   #define DEPTH_PATH "environment.depth.belowTransducer"
   ```
