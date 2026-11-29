@@ -58,6 +58,26 @@ VISOR_T    = 2.4              # visor wall
 VISOR_TAB_T = 3.0             # rear tabs, clamped by the four corner cover screws
 VISOR_TAB  = 17.0             # tab size from the corner
 
+# Display boards. outline = the module's largest front outline (glass or PCB, whichever is
+# bigger) that the corner locators hold; end = room left beyond each end of a display.
+BOARDS = {
+    # ESP32-S3-Touch-LCD-4.3: touch glass 106.1 x 67.8; USB-C power, so room for right-angle plugs
+    "4.3":  {"outline": (106.1, 67.8), "end_single": 12.7, "end_side": 9.9, "module_t": 9.0},
+    # ESP32-S3-Touch-LCD-4.3B: 112.4 x 75.1 (Waveshare). 12 V and CAN on the back terminal
+    # block, so no plugs at the ends. MEASURE: module_t (glass front to PCB back) and whether
+    # the active area is centred on that outline (AP_OFFSET).
+    "4.3B": {"outline": (112.4, 75.1), "end_single": 4.0, "end_side": 4.0, "module_t": 9.0},
+}
+BOARD = "4.3"
+
+def set_board(name):
+    global BOARD, GLASS, PX, PY, MODULE_T
+    BOARD = name
+    b = BOARDS[name]
+    GLASS = b["outline"]
+    MODULE_T = b["module_t"]
+    PX, PY = GLASS[0] + 2 * GLASS_CLR, GLASS[1] + 2 * GLASS_CLR
+
 PX, PY = GLASS[0] + 2 * GLASS_CLR, GLASS[1] + 2 * GLASS_CLR
 AX, AY = AA[0] + 2 * AP_MARGIN, AA[1] + 2 * AP_MARGIN
 BIG = 500
@@ -69,12 +89,12 @@ def configure(layout):
     LAYOUT = layout
     if layout == "single":
         CENTERS = [(0.0, 0.0)]
-        INTERIOR = (132.0, 88.0)                       # ~12.7 mm each end for right-angle USB-C
+        INTERIOR = (PX + 2 * BOARDS[BOARD]["end_single"], PY + 2 * 9.9)
         GLAND_XY = (-32.0, -25.0); USB_XY = [(32.0, -25.0)]; HOOD_D = 40.0
     elif layout == "side":
         dx = PX / 2 + GAP / 2
         CENTERS = [(-dx, 0.0), (dx, 0.0)]
-        INTERIOR = (2 * PX + GAP + 2 * 9.9, 88.0)      # 253.4 mm outside: fits a 256 mm bed
+        INTERIOR = (2 * PX + GAP + 2 * BOARDS[BOARD]["end_side"], PY + 2 * 9.9)   # <= 254 mm: 256 mm bed
         GLAND_XY = (0.0, -20.0); USB_XY = [(-dx - 32.0, -25.0), (dx + 32.0, -25.0)]; HOOD_D = 40.0
     elif layout == "stacked":
         dy = PY / 2 + GAP / 2

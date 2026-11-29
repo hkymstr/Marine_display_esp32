@@ -1,18 +1,31 @@
 # NavPod-style dual enclosure (two displays side by side)
 
+**Built for the Waveshare ESP32-S3-Touch-LCD-4.3B.** It's 550 nits, about twice as bright as the plain 4.3, and takes 12 V and CAN on its back terminal block. The original 4.3 version is still available with `--board 4.3`.
+
 ![Dual pod preview](pod_dual_preview.png)
 
-**Size:** 253.4 × 94.4 × 40 mm (18 mm front housing plus a 22 mm contoured back). With the visor and front cover on, it's about 264 × 105 mm and sticks out 40 mm further forward at the top.
+![Side section](pod_section.png)
+
+![Back face](pod_back_face.png)
+
+Parts list: `BOM_dual_pod.csv`. STLs: `pod_dual_43b_stl.zip` (housing, back, gasket, front cover, visor; meshed at 0.3 mm).
+
+**Size (4.3B):** 254.2 × 101.8 × 40 mm. The 4.3 version is 253.4 × 94.5 × 40 mm.
+
+**Measure your 4.3B before printing.** I designed this from Waveshare's 112.4 × 75.1 mm outline without their drawing. Check these and change them in `build_enclosure.py`:
+- **`module_t` in `BOARDS["4.3B"]`** (default 9 mm): front of the glass to the back of the PCB at its corners. This sets the post length.
+- **`AP_OFFSET`:** if the visible screen isn't centred on the 112.4 × 75.1 outline, shift the window.
+- **Pressure posts:** they press about 6 mm in from each corner of the PCB back. Make sure the back terminal block isn't there.
 
 | Part | File | Print | Material |
 |---|---|---|---|
-| Front housing | `pod_dual_housing.stl` | front face down | ASA / PETG |
-| Contoured back shell | `pod_dual_back.stl` | back face down, no supports (the curve rolls into a 45° slope) | ASA / PETG |
-| Gasket | `pod_dual_gasket.stl` | flat | TPU 95A (or 2.0 mm silicone O-ring cord) |
-| Front cover | `pod_dual_front_cover.stl` | face down | ASA / PETG |
-| Sun visor | `pod_dual_visor.stl` | lying on its top face (as exported) | ASA / PETG |
+| Front housing | `pod_dual_43b_housing.stl` | front face down | ASA / PETG |
+| Contoured back shell | `pod_dual_43b_back.stl` | back face down, no supports (the curve rolls into a 45° slope) | ASA / PETG |
+| Gasket | `pod_dual_43b_gasket.stl` | flat | TPU 95A (or 2.0 mm silicone O-ring cord) |
+| Front cover | `pod_dual_43b_front_cover.stl` | face down | ASA / PETG |
+| Sun visor | `pod_dual_43b_visor.stl` | lying on its top face (as exported) | ASA / PETG |
 
-**Print bed:** every part fits a 256 × 256 mm bed (Bambu X1/P1/A1 and similar). The housing and back (253.4 mm) fit straight. The front cover (258 × 99 mm) and the visor (264 × 58 mm, lying on its top) fit diagonally.
+**Print bed:** every part fits a 256 × 256 mm bed (Bambu X1/P1/A1 and similar). The housing, back and front cover (254.2 mm) fit straight; the visor (265 × 58 mm, lying on its top) fits diagonally. On the 4.3B the front cover's end skirts are trimmed flush with the housing so it fits. It snaps on along both long edges.
 
 ## How it goes together
 
@@ -27,7 +40,7 @@
     - The hole is 15.5 mm for a PG9 thread (`N2K_D`). Step-drill it to 16.2 mm if your connector is M16 × 1.5. Check its datasheet.
   - **Four M5 bracket-mount inserts** on a 140 × 40 mm pattern. Use M5 × 10 heat-set inserts pressed in from outside; they're blind, so the back stays sealed. They take a rail clamp, a flat bracket or a swing arm. A RAM ball base goes on via an adapter plate. There's no direct AMPS pattern, because a RAM base would cover the connectors.
   - A USB-C bulkhead pilot behind each display. Drill only if you want to program without opening the case.
-- **Inside the back: add-on board bosses**, four per display on a 40 × 25 mm pattern, 6 mm tall, for M2.5 heat-set inserts. They take a board up to about 48 × 33 mm, such as the 12 → 5 V buck converter now or an ISO1042 isolator later. There's about 23 mm from the inside of the back to the display PCBs.
+- **Inside the back: add-on board bosses**, four per display on a 40 × 25 mm pattern, 6 mm tall, for M2.5 heat-set inserts. They take a board up to about 48 × 33 mm. They're spare on the 4.3B; use them for an ISO1042 isolator later, or the buck converter on the 4.3. There's about 23 mm from the inside of the back to the display PCBs.
 - **Front cover:** snaps over the front of the housing. A 0.5 mm rib inside the 7 mm skirt clicks into a V-groove around the housing.
 - **Visor:**
   - Top hood plus tapered sides; open at the bottom.
@@ -49,11 +62,10 @@ Each display gets its own drop cable from a T on the backbone.
 | 4 | CAN-H | white |
 | 5 | CAN-L | blue |
 
-**Inside the case:**
-- Pins 4 and 5 go to the board's CAN H/L terminal.
-- Power comes from pins 2 and 3:
-  - The **4.3** runs on 5 V, so add a small 12 → 5 V buck converter rated at least 1 A.
-  - The **4.3B** has a wide-input power terminal. Check your board's power-input rating before wiring 12 V straight to it.
+**Inside the case (4.3B):** wire straight to the board's back terminal block, with ferrules on the wire ends.
+- Pins 2 and 3 go to the 7–36 V power input.
+- Pins 4 and 5 go to CAN H/L.
+- No buck converter is needed. The 4.3 version needs a 12 → 5 V buck converter on the add-on bosses instead.
 - Don't terminate inside the display. The backbone has its own terminators.
 
 ## Building other layouts
@@ -62,8 +74,9 @@ Each display gets its own drop cable from a T on the backbone.
 
 ```
 git clone https://github.com/fogleman/sdf sdflib
-python3 pod_enclosure.py --layout side            # all parts
-python3 pod_enclosure.py --layout side visor      # one part
+python3 pod_enclosure.py                          # 4.3B, side by side, all parts
+python3 pod_enclosure.py --board 4.3              # original 4.3 version
+python3 pod_enclosure.py visor                    # one part
 ```
 
 ---

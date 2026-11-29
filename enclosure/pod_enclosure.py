@@ -44,6 +44,7 @@ BUMP_R    = 5.0          # visor thumbscrew bosses on the housing ends
 BUMP_Z    = 12.5
 BUMP_INSERT_D, BUMP_INSERT_L = 4.1, 3.4    # M3 x 3 heat-set insert, blind (wall stays sealed)
 PAD_T     = 3.0          # internal pad behind the end wall for the insert
+BED       = 256.0        # printer bed size the parts are checked against
 N2K_D     = 15.5         # NMEA 2000 M12 panel connector hole (PG9 thread). Step-drill to 16.2 for M16 x 1.5
 MOUNT_PATTERN = (140.0, 40.0)   # bracket mounting pattern on the back (M5 heat-set inserts, blind)
 MOUNT_INSERT_D, MOUNT_INSERT_L = 6.4, 10.0   # M5 x 10 heat-set insert (OD ~7 mm)
@@ -195,6 +196,11 @@ def front_cover():
     s |= zspan(inset(o_out), rz - r, rz + r) - core
     # shallow recess on the face for grip / a label
     s -= zspan(inset(o_out + 12), -1, 0.6)
+    # If the cover wouldn't fit a 256 mm bed even diagonally, trim its end skirts flush with the
+    # housing ends: it still snaps on along both long edges, and then fits the bed straight.
+    W, Hh = E.OX + 2 * (COVER_GAP + COVER_WALL), E.OY + 2 * (COVER_GAP + COVER_WALL)
+    if (W + Hh) / math.sqrt(2) > BED - 1:
+        s &= zbox(-E.OX / 2, E.OX / 2, -BIG, BIG, -BIG, BIG)
     return s
 
 def visor(print_orientation=True):
@@ -244,11 +250,14 @@ def back_print():
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--layout", default="side", choices=["single", "side", "stacked"])
+    ap.add_argument("--board", default="4.3B", choices=list(E.BOARDS))
     ap.add_argument("--step", type=float, default=0.3)
     ap.add_argument("parts", nargs="*", default=list(PARTS))
     a = ap.parse_args()
+    E.set_board(a.board)
     configure(a.layout)
     prefix = {"single": "pod_single_", "side": "pod_dual_", "stacked": "pod_stacked_"}[a.layout]
+    prefix += {"4.3": "", "4.3B": "43b_"}[a.board]
     for w in a.parts:
         f = back_print() if w == "back" else PARTS[w]()
         step = a.step / 2 if w == "gasket" else a.step

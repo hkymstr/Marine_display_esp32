@@ -1,29 +1,26 @@
 Section,Item,Qty,Part / example,Notes
-Electronics,Display,2,Waveshare ESP32-S3-Touch-LCD-4.3,You have one. The firmware also runs on the 4.3B.
-Electronics,12 → 5 V buck converter,2,"Pololu D36V28F5 (5 V, 3.2 A)","5.3–50 V input, reverse-voltage protected, 18 × 20 mm. One per display, fed from its NMEA 2000 drop."
-Electronics,"Perfboard carrier, about 48 × 33 mm",2,Cut from a perfboard sheet,Drill M2.5 holes on a 40 × 25 mm pattern to fit the add-on bosses. Carries the buck converter.
+Electronics,Display,2,Waveshare ESP32-S3-Touch-LCD-4.3B,550-nit IPS. 7–36 V input and CAN on the back terminal block. Build the firmware with the board set to 4.3B.
 Electronics,"NMEA 2000 panel connector, male",2,Amphenol HMC-05PMMS-SF8001 (or Actisense A2K-PMW-M),"M12 A-coded 5-pin, front nut, IP68. Case hole is 15.5 mm (PG9): check the connector's thread."
-Electronics,5 V power lead to each display,2,"5 V to USB-C pigtail, right-angle",Or wire to the board's 5 V input if it has one. Check how your board takes power.
-Electronics,"Wire, 22 AWG tinned marine",1,"Red, black, white, blue","About 1 m of each, inside the case only."
+Electronics,"Wire, 22 AWG tinned marine",1,"Red, black, white, blue","Connector to terminal block: pin 2 (+12 V) and 3 (0 V) to power, pin 4 CAN-H, pin 5 CAN-L. About 1 m of each."
+Electronics,"Bootlace ferrules, 22 AWG",1,Assortment,For the screw terminals.
 Electronics,Heat-shrink tubing assortment,1,Adhesive-lined,
 Network,NMEA 2000 drop cable,2,"Micro-C, female to male, 1–2 m",Length to suit the run from the backbone.
 Network,NMEA 2000 T connector,2,Micro-C T,Skip if the backbone has free drop ports.
-Printed parts,Front housing,1,pod_dual_housing.stl,"ASA or PETG, front face down."
-Printed parts,Contoured back shell,1,pod_dual_back.stl,"ASA or PETG, back face down, no supports."
-Printed parts,Front cover,1,pod_dual_front_cover.stl,Face down. Fits a 256 mm bed diagonally.
-Printed parts,Sun visor,1,pod_dual_visor.stl,Lying on its top as exported. Diagonal on a 256 mm bed.
-Printed parts,Gasket,1,pod_dual_gasket.stl,TPU 95A. Or use the silicone O-ring cord below.
+Printed parts,Front housing,1,pod_dual_43b_housing.stl,"ASA or PETG, front face down."
+Printed parts,Contoured back shell,1,pod_dual_43b_back.stl,"ASA or PETG, back face down, no supports."
+Printed parts,Front cover,1,pod_dual_43b_front_cover.stl,Face down. Fits a 256 mm bed diagonally.
+Printed parts,Sun visor,1,pod_dual_43b_visor.stl,Lying on its top as exported. Diagonal on a 256 mm bed.
+Printed parts,Gasket,1,pod_dual_43b_gasket.stl,TPU 95A. Or use the silicone O-ring cord below.
 Printed parts,Filament,1,"ASA, white or light gray, 1 kg spool",Light colors run cooler in the sun. PETG works too.
 Hardware,"M3 heat-set insert, 5.7 mm long",8,"M3 × 5.7, OD about 4 mm",Housing rim (4.1 mm holes). Buy a few spares.
 Hardware,"M3 × 12 socket-head screw, A4 stainless",8,DIN 912 / ISO 4762,Back shell to housing.
 Hardware,"M3 heat-set insert, 3 mm long",2,M3 × 3,"Visor thumbscrew points. Blind, so the wall stays sealed."
 Hardware,"M3 thumbscrew, stainless",2,"Knurled head, 8–10 mm thread",Holds the visor.
 Hardware,"M5 heat-set insert, 10 mm long",4,"M5 × 10, OD about 7 mm","Bracket mounting pattern, 140 × 40 mm on the back."
-Hardware,M2.5 heat-set insert,8,"M2.5, OD about 3.5 mm","Add-on board bosses, 4 per display."
-Hardware,"M2.5 × 6 screw, stainless",8,Pan or socket head,Holds the add-on boards.
-Hardware,"Silicone O-ring cord, 2.0 mm",1,About 0.7 m,Only if you don't print the TPU gasket. The groove is 658 mm long.
+Hardware,"Silicone O-ring cord, 2.0 mm",1,About 0.7 m,Only if you don't print the TPU gasket.
 Hardware,"Closed-cell foam, 3 mm, adhesive-backed",1,EPDM or neoprene sheet,Cut 8 pads about 8 mm across for the pressure posts.
-Front,"4.3"" GPS screen protector, anti-glare",2,"Tempered glass, about 96.5 × 55.3 mm",Sticks on the touch glass. Buy spares.
+Front,"4.3"" GPS screen protector, anti-glare",2,"Tempered glass, about 96.5 × 55.3 mm",Sticks on the display glass. Buy spares.
 Front,Clear marine silicone or VHB tape,1,"Clear silicone sealant, or 3M VHB 4910",Seals each display's glass to the front lip.
 Optional,Waterproof USB-C bulkhead with cap,2,"Panel-mount USB-C, IP67",Lets you program without opening the case. Drill the pilot behind each display.
-Optional,Isolated CAN transceiver,2,TI ISO1042,Future option. Would go on the add-on board bosses.
+Optional,M2.5 heat-set insert + M2.5 × 6 screw,8,"M2.5, OD about 3.5 mm",Only if you add a board on the spare bosses inside the back.
+Optional,Isolated CAN transceiver,2,TI ISO1042,Future option. Would go on the spare bosses.
