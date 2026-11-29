@@ -27,6 +27,7 @@
 #include "esp_lcd_panel_rgb.h"
 
 #define USE_CUSTOM_FONTS 0
+#define DISPLAY_TEST 1      // color bars for 2 s at startup (set 0 once the display works)
 #if USE_CUSTOM_FONTS
 LV_FONT_DECLARE(font_big_72);
 LV_FONT_DECLARE(font_huge_110);
@@ -513,6 +514,7 @@ void boardInit() {
   uint8_t id[4];
   if (!gtRead(0x8140, id, 4)) { gtAddr = 0x14; }             // fall back to alternate address
   Serial.printf("GT911 at 0x%02X\n", gtAddr);
+  Serial.printf("PSRAM: %s, %u bytes free\n", psramFound() ? "found" : "NOT FOUND", (unsigned)ESP.getFreePsram());
 
   // RGB panel
   esp_lcd_rgb_panel_config_t cfg = {};
@@ -545,6 +547,20 @@ void boardInit() {
   ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
 
   exioWrite(2, true);   // backlight on
+  Serial.println("Panel started, backlight on");
+
+#if DISPLAY_TEST
+  // Color bars straight to the panel (no LVGL): red, green, blue, white, black
+  static uint16_t line[LCD_W];
+  const uint16_t colors[] = {0xF800, 0x07E0, 0x001F, 0xFFFF, 0x0000};
+  for (int band = 0; band < 5; band++) {
+    for (int x = 0; x < LCD_W; x++) line[x] = colors[band];
+    for (int y = band * (LCD_H / 5); y < (band + 1) * (LCD_H / 5); y++)
+      esp_lcd_panel_draw_bitmap(panel, 0, y, LCD_W, y + 1, line);
+  }
+  Serial.println("Test pattern drawn: red / green / blue / white / black bands");
+  delay(2000);
+#endif
 }
 
 // ---- LVGL glue ----
@@ -579,6 +595,7 @@ void lvglInit() {
   const size_t n = LCD_W * 30;   // 30-line partial buffers in internal RAM
   lv_color_t* b1 = (lv_color_t*)heap_caps_malloc(n * sizeof(lv_color_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
   lv_color_t* b2 = (lv_color_t*)heap_caps_malloc(n * sizeof(lv_color_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+  if (!b1) { Serial.println("ERROR: no RAM for LVGL draw buffer"); while (1) delay(1000); }
   if (!b2) { Serial.println("single draw buffer"); }
   lv_disp_draw_buf_init(&drawBuf, b1, b2, n);
   lv_disp_drv_init(&dispDrv);
@@ -593,12 +610,12 @@ void lvglInit() {
 // ======================= SETUP / LOOP =======================
 void setup() {
   Serial.begin(115200);
-  delay(200);
+  delay(1500);     // time to open the Serial Monitor
   Serial.println("Signal K display starting");
 
   boardInit();
-  lvglInit();
-  buildUi();
+  lvglInit();      Serial.println("LVGL started");
+  buildUi();       Serial.println("UI built");
   applyTheme();
   lv_timer_create(refreshUi, UPDATE_MS, NULL);   // 2 Hz
 
