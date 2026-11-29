@@ -21,6 +21,7 @@
 #include <WebSocketsClient.h>
 #include <ArduinoJson.h>
 #include <lvgl.h>
+#include "types.h"
 #include <math.h>
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_rgb.h"
@@ -54,10 +55,7 @@ const int  DAY_START_H   = 7, DAY_END_H = 18;
 #define DEPTH_PATH "environment.depth.belowTransducer"
 
 // ======================= DATA =======================
-struct Val {
-  double v = NAN; uint32_t t = 0;
-  bool ok() const { return !isnan(v) && (millis() - t) < 5000; }
-};
+// struct Val is defined in types.h
 
 Val hdgT, hdgM, stw, sog, cogT, tws, twa, depth;
 Val houseV, houseA, solarV, solarA, piV, piA;
@@ -215,7 +213,7 @@ lv_obj_t* tv;
 lv_obj_t* compass;
 lv_obj_t *hdgLbl, *hdgSub;
 
-struct Tile { lv_obj_t *box, *title, *val, *unit; };
+// struct Tile is defined in types.h
 Tile tiles[20]; int nTiles = 0;
 
 // Boat page tiles
