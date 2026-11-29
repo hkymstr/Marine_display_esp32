@@ -77,9 +77,10 @@ const uint8_t N2K_ENGINE_INST = 0;
 // ======================= SHARED TYPES =======================
 // Defined here, before the first function, so the Arduino IDE's auto-generated
 // prototypes (inserted just above the first function) can see them.
-struct Val {                     // a value from the bus/server, stale after 5 s
+struct Val {                     // a value from the bus/server and when it arrived
   double v = NAN; uint32_t t = 0;
-  bool ok() const { return !isnan(v) && (millis() - t) < 5000; }
+  uint32_t maxAge = 5000;        // shows "--" after this; slow environmental sensors get longer
+  bool ok() const { return !isnan(v) && (millis() - t) < maxAge; }
 };
 struct Tile {                    // one readout tile
   lv_obj_t *box, *title, *val, *unit;
@@ -639,6 +640,7 @@ Tile* addTile(lv_obj_t* page, int x, int y, int w, int h, const char* title, con
 
 // Show text in a tile using the largest allowed font that fits its width.
 void setTileText(Tile* t, const char* txt) {
+  if (!strcmp(lv_label_get_text(t->val), txt)) return;   // unchanged: don't redraw the tile
   int i = t->maxIdx;
   while (i < NUM_FONT_COUNT - 1 &&
          lv_txt_get_width(txt, strlen(txt), NUM_FONTS[i], 0, LV_TEXT_FLAG_NONE) > t->maxW) i++;
@@ -1332,6 +1334,9 @@ void startSource() {
 
 void setup() {
   dataMux = xSemaphoreCreateMutex();
+  // Environmental sensors (e.g. a BME280 via Signal K) may only report every 10-60 s
+  airK.maxAge = waterK.maxAge = humidity.maxAge = pressurePa.maxAge = 180000;
+  runS.maxAge = 60000;
   Serial.begin(115200);
   delay(1500);
   Serial.println("Marine display starting");
@@ -1363,6 +1368,10 @@ void loop() {
                     lastRxMs ? (unsigned long)((millis() - lastRxMs) / 1000) : 0UL);
     else
       Serial.printf("CAN messages so far: %lu\n", (unsigned long)msgCount);
+    // How old each Temperature-page reading is (seconds); -1 = never received
+    auto age = [](const Val& v) -> long { return v.t ? (long)((millis() - v.t) / 1000) : -1; };
+    Serial.printf("Env age (s): air %ld  humidity %ld  pressure %ld  water %ld\n",
+                  age(airK), age(humidity), age(pressurePa), age(waterK));
   }
   lv_timer_handler();
   delay(1);
