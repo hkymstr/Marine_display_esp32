@@ -2,10 +2,6 @@
 
 ![Dual pod preview](pod_dual_preview.png)
 
-![Side section](pod_section.png)
-
-STLs: `pod_dual_stl.zip` (housing, back, gasket, front cover, visor; meshed at 0.3 mm).
-
 **Size:** 253.4 × 94.4 × 40 mm (18 mm front housing plus a 22 mm contoured back). With the visor and front cover on, it's about 264 × 105 mm and sticks out 40 mm further forward at the top.
 
 | Part | File | Print | Material |
@@ -25,16 +21,39 @@ STLs: `pod_dual_stl.zip` (housing, back, gasket, front cover, visor; meshed at 0
   - The 8 screws go in from the back, through counterbores sunk into the curved surface (like the NavPod).
   - Use **M3 × 12** socket heads.
   - Eight pressure posts, two per display corner pair, hold the displays against the windows. Put 3 mm foam on their ends.
-- **Back face, flat area 226 × 67 mm:**
-  - PG7 cable gland in the centre, for one 12 V + NMEA 2000 drop that feeds both displays.
-  - A USB-C bulkhead pilot behind each display; drill only if you want to program without opening the case.
-  - RAM/AMPS M4 insert pattern.
+- **Back face, flat area 226 × 67 mm** (see `pod_back_face.png`):
+  - **Two NMEA 2000 panel connectors**, one per display, in the centre behind the gap between the screens. That's the only spot with full depth behind it.
+    - Use M12 A-coded 5-pin **male** panel receptacles, IP67/68, with a front nut, e.g. Amphenol HMC-05PMMS-SF8001 or Actisense A2K-PMW-M.
+    - The hole is 15.5 mm for a PG9 thread (`N2K_D`). Step-drill it to 16.2 mm if your connector is M16 × 1.5. Check its datasheet.
+  - **Four M5 bracket-mount inserts** on a 140 × 40 mm pattern. Use M5 × 10 heat-set inserts pressed in from outside; they're blind, so the back stays sealed. They take a rail clamp, a flat bracket or a swing arm. A RAM ball base goes on via an adapter plate. There's no direct AMPS pattern, because a RAM base would cover the connectors.
+  - A USB-C bulkhead pilot behind each display. Drill only if you want to program without opening the case.
 - **Front cover:** snaps over the front of the housing. A 0.5 mm rib inside the 7 mm skirt clicks into a V-groove around the housing.
 - **Visor:**
   - Top hood plus tapered sides; open at the bottom.
   - Slides on from the front.
   - Fixed with two **M3 thumbscrews** through its ends into blind M3 × 3 heat-set inserts. The inserts sit in internal pads behind the housing's end walls, so the wall is never pierced and the outside stays flush.
   - Spacer pads inside the visor bridge the gap that clears the front cover, so the cover goes on and off with the visor in place.
+
+## Wiring each NMEA 2000 connector
+
+Each display gets its own drop cable from a T on the backbone.
+
+**Connector pins (NMEA 2000 standard):**
+
+| Pin | Signal | Wire colour |
+|---|---|---|
+| 1 | Shield | bare |
+| 2 | NET-S, +12 V | red |
+| 3 | NET-C, 0 V | black |
+| 4 | CAN-H | white |
+| 5 | CAN-L | blue |
+
+**Inside the case:**
+- Pins 4 and 5 go to the board's CAN H/L terminal.
+- Power comes from pins 2 and 3:
+  - The **4.3** runs on 5 V, so add a small 12 → 5 V buck converter rated at least 1 A.
+  - The **4.3B** has a wide-input power terminal. Check your board's power-input rating before wiring 12 V straight to it.
+- Don't terminate inside the display. The backbone has its own terminators.
 
 ## Building other layouts
 

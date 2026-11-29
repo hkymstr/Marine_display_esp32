@@ -6,7 +6,7 @@ NavPod-style enclosure for two Waveshare ESP32-S3-Touch-LCD-4.3 displays (or one
                snap groove for the front cover, two thumbscrew bosses for the visor
   back         deep contoured back shell (curved edges rolling into a 45-degree slope),
                screws recessed into the curved surface, pressure posts, PG7 gland, USB-C pilots,
-               RAM/AMPS insert pattern
+               M5 bracket-mount insert pattern (140 x 40 mm)
   gasket       TPU gasket (or 2.0 mm silicone O-ring cord)
   front_cover  snap-on cover for the screens when not in use
   visor        sun hood; slides on from the front, held by two M3 thumbscrews
@@ -44,6 +44,10 @@ BUMP_R    = 5.0          # visor thumbscrew bosses on the housing ends
 BUMP_Z    = 12.5
 BUMP_INSERT_D, BUMP_INSERT_L = 4.1, 3.4    # M3 x 3 heat-set insert, blind (wall stays sealed)
 PAD_T     = 3.0          # internal pad behind the end wall for the insert
+N2K_D     = 15.5         # NMEA 2000 M12 panel connector hole (PG9 thread). Step-drill to 16.2 for M16 x 1.5
+MOUNT_PATTERN = (140.0, 40.0)   # bracket mounting pattern on the back (M5 heat-set inserts, blind)
+MOUNT_INSERT_D, MOUNT_INSERT_L = 6.4, 10.0   # M5 x 10 heat-set insert (OD ~7 mm)
+MOUNT_BOSS_R = 6.5
 
 def profile(n=0.5):
     """Outer back-shell profile: list of (z, inset) from the joint (z=0) to CAP_H."""
@@ -79,6 +83,12 @@ def screw_regions(r, z0, z1):
     for e in E.EDGES:
         s |= edge_region(e, r, z0, z1)
     return s
+
+def mount_positions():
+    mx, my = MOUNT_PATTERN
+    if E.LAYOUT == "stacked":
+        mx, my = my, mx                        # tall box: rotate the pattern
+    return [(sx * mx / 2, sy * my / 2) for sx in (-1, 1) for sy in (-1, 1)]
 
 def bump_positions():
     return [(sx * E.OX / 2, 0.0) for sx in (-1, 1)]
@@ -136,12 +146,17 @@ def back():
     tip = (E.FRONT_T + E.WINDOW_T + E.MODULE_T + E.FOAM) - HOUSING_DEPTH
     for (x, y) in E.POSTS:
         s |= capped_cylinder((x, y, tip), (x, y, zt + 0.5), E.POST_D / 2)
-    # RAM/AMPS bosses, M4 inserts pressed in from the outside
-    for (x, y) in E.AMPS_XY:
-        s |= capped_cylinder((x, y, zt - 6), (x, y, zt + 0.5), 4.5)
-        s -= capped_cylinder((x, y, CAP_H - 8), (x, y, CAP_H + 1), E.AMPS_INSERT_D / 2)
-    gx, gy = GLAND
-    s -= capped_cylinder((gx, gy, zt - 1), (gx, gy, CAP_H + 1), E.GLAND_D / 2)
+    # (no AMPS pattern here: a RAM base would cover the NMEA 2000 connectors. Mount through the
+    #  M5 bracket pattern below; a RAM base can go on via an adapter plate.)
+    # bracket mounting bosses (M5 inserts pressed in from outside; never break through)
+    for (x, y) in mount_positions():
+        s |= capped_cylinder((x, y, zt - 8), (x, y, zt + 0.5), MOUNT_BOSS_R)
+        s -= capped_cylinder((x, y, CAP_H - MOUNT_INSERT_L), (x, y, CAP_H + 1), MOUNT_INSERT_D / 2)
+    if GLAND:
+        gx, gy = GLAND
+        s -= capped_cylinder((gx, gy, zt - 1), (gx, gy, CAP_H + 1), E.GLAND_D / 2)
+    for (nx, ny) in N2K:                     # one NMEA 2000 panel connector per display
+        s -= capped_cylinder((nx, ny, zt - 1), (nx, ny, CAP_H + 1), N2K_D / 2)
     for (ux, uy) in USB:
         s -= capped_cylinder((ux, uy, zt - 0.01), (ux, uy, zt + 1), E.USB_PILOT_D / 2) - \
              capped_cylinder((ux, uy, zt - 1), (ux, uy, zt + 2), E.USB_PILOT_D / 2 - 0.8)
@@ -185,19 +200,22 @@ def gasket():
     return E.gasket()
 
 def configure(layout):
-    global GLAND, USB, HOOD
+    global GLAND, USB, HOOD, N2K
     E.configure(layout)
     E.DEPTH = HOUSING_DEPTH
     # keep the gland / USB pilots on the flat part of the back face
     flat_y = E.OY / 2 - profile()[-1][1] - 9
     if layout == "side":
         dx = E.PX / 2 + E.GAP / 2
-        GLAND = (0.0, -min(20.0, flat_y)); USB = [(-dx - 32.0, -12.0), (dx + 32.0, -12.0)]
+        # two NMEA 2000 connectors in the middle, behind the gap between the displays
+        GLAND = None; N2K = [(0.0, 14.0), (0.0, -16.0)]
+        USB = [(-dx - 32.0, -12.0), (dx + 32.0, -12.0)]
     elif layout == "single":
-        GLAND = (-32.0, -12.0); USB = [(32.0, -12.0)]
+        GLAND = None; N2K = [(-32.0, -12.0)]; USB = [(32.0, -12.0)]
     else:
         dy = E.PY / 2 + E.GAP / 2
-        GLAND = (-32.0, -dy - 15.0); USB = [(32.0, dy + 15.0), (32.0, -dy - 15.0)]
+        GLAND = None; N2K = [(-32.0, dy + 15.0), (-32.0, -dy - 15.0)]
+        USB = [(32.0, dy + 15.0), (32.0, -dy - 15.0)]
     HOOD = E.HOOD_D
 
 PARTS = {"housing": housing, "back": back, "gasket": gasket, "front_cover": front_cover, "visor": visor}
