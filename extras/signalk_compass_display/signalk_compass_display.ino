@@ -408,12 +408,22 @@ void setup() {
   Serial.begin(115200);
 
   // >>> Waveshare 4.3B display + touch + LVGL init goes here (from their demo) <<<
+  //     Lessons from bring-up on the 4.3 (see docs/LESSONS_LEARNED.md):
+  //     - Tools > PSRAM must be "OPI PSRAM" (QSPI/Disabled = black screen).
+  //     - Set the RGB panel's bounce_buffer_size_px = 0, or WiFi start-up crashes with
+  //       "Cache disabled but cached memory region accessed".
+  //     - Program and log through the UART USB-C port, USB CDC On Boot = Disabled.
+  //     For the original 4.3, signalk_display_43 on branch waveshare-4.3-signalk has a
+  //     complete, tested init (no Waveshare demo code needed).
 
   // If Waveshare's port runs LVGL in its own task, wrap these in its lock.
   buildUi();
   applyTheme();
   lv_timer_create(refreshUi, UPDATE_MS, NULL);   // 2 Hz, runs in LVGL context
 
+  WiFi.persistent(false);   // don't write WiFi config to flash on every boot
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   WiFi.setAutoReconnect(true);
   ws.begin(SK_HOST, SK_PORT, "/signalk/v1/stream?subscribe=none");

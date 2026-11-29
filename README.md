@@ -65,7 +65,18 @@ Tap the compass to cycle the display mode (Auto → Day → Night).
 
 - Arduino IDE 2.x
 - **ESP32 by Espressif Systems** board package: use the version Waveshare's 4.3B examples specify (3.0.7 at the time of writing).
-- Board settings: ESP32S3 Dev Module, Flash 16 MB, PSRAM **OPI PSRAM**, USB CDC On Boot enabled.
+- Board settings (Tools menu):
+
+  | Setting | Value |
+  |---|---|
+  | Board | ESP32S3 Dev Module |
+  | Port | COM port of the USB-C socket labeled **UART** |
+  | USB CDC On Boot | **Disabled** (Serial output goes to the UART socket) |
+  | Flash Size | 16MB on the 4.3B (8MB on the original 4.3) |
+  | Partition Scheme | any with a **3MB APP**, e.g. *16M Flash (3MB APP/9.9MB FATFS)* or *8M with spiffs* |
+  | PSRAM | **OPI PSRAM**. QSPI or Disabled gives a black screen. |
+
+- Full step-by-step programming instructions, with troubleshooting: [docs/LESSONS_LEARNED.md](docs/LESSONS_LEARNED.md).
 
 ### 2. Libraries
 
@@ -111,7 +122,19 @@ The sketch leaves display, touch, and LVGL setup to Waveshare's own code, becaus
 
 - If Waveshare's port runs LVGL in its own task, wrap `buildUi()` and `applyTheme()` in its LVGL lock. The refresh runs as an `lv_timer`, so it's already in the right context.
 - If LVGL is **not** in its own task, uncomment `lv_timer_handler()` in `loop()`.
-- Keep the RGB bounce-buffer setting from Waveshare's demo to avoid screen drift.
+- **Set the RGB panel's `bounce_buffer_size_px` to 0.** This sketch saves settings to flash. With a bounce buffer, any flash write (Preferences, WiFi config) crashes the chip with *"Cache disabled but cached memory region accessed"*. Without it, expect occasional minor glitches; lowering the pixel clock (e.g. 14 MHz) reduces them.
+- PSRAM must be **OPI**. The RGB frame buffer lives there.
+
+---
+
+## Uploading (summary)
+
+1. Plug into the **UART** USB-C socket, select its COM port, and set **USB CDC On Boot: Disabled**.
+2. Click **Upload**. If it stops at `Connecting...`, unplug the board, **hold BOOT**, plug it back in, release BOOT, and upload again.
+3. Press **RESET** after "Hard resetting", then open the Serial Monitor at **115200**.
+4. Only one program can use a COM port at a time. Close other Arduino windows or terminals that have it open.
+
+Details and fixes for every issue found during bring-up: [docs/LESSONS_LEARNED.md](docs/LESSONS_LEARNED.md).
 
 ---
 
@@ -221,6 +244,12 @@ Change the scale factors in `refreshUi()` for metric.
 | Compile error on `N2kWind_Apparent` | Older NMEA2000 library: update it, or use `N2kWind_Apprent` |
 | Compile error on `ParseN2kDCStatus` | Older NMEA2000 library without the capacity field: update it |
 | Numbers show `f` or are blank | `LV_SPRINTF_CUSTOM` not set to 1 |
+| Compile error `'Tile' does not name a type` | Old sketch without `types.h` (the IDE's auto-prototypes need it) |
+| Upload stuck at `Connecting...` / "Invalid head of packet" | Not in download mode. Hold BOOT while plugging in, then upload. |
+| Upload OK but Serial Monitor blank | Wrong socket for the CDC setting. Use the **UART** socket with CDC **Disabled**; close other monitors. |
+| Backlight on, screen black | PSRAM not set to **OPI** |
+| Reboot loop: "Cache disabled but cached memory region accessed" | RGB bounce buffer plus a flash write. Set `bounce_buffer_size_px = 0`. |
+| Same crash after re-upload | The IDE built a different copy of the sketch. Check whether the `ELF file SHA256` line changed; use Sketch → Show Sketch Folder. |
 | Screen drifts or tears | Keep Waveshare's RGB bounce-buffer config; try a lower update rate |
 
 ---
@@ -237,6 +266,13 @@ extras/
 tools/
   make_fonts.sh               Generates the large digit fonts
 ```
+
+### Original Waveshare 4.3 (WiFi / Signal K), tested
+
+Branch **`waveshare-4.3-signalk`** has `signalk_display_43/`, a complete build for the original 4.3 that has been tested on hardware:
+- its own RGB panel, GT911 touch, and CH422G drivers
+- an on-screen Setup tab for WiFi and Signal K settings
+- a step-by-step `PROGRAMMING.md`
 
 ### Signal K variant
 

@@ -550,7 +550,14 @@ void setup() {
   mode = (Mode)prefs.getUChar("mode", AUTO); if (mode > NIGHT) mode = AUTO;
 
   // >>> Waveshare 4.3B display + touch + LVGL init goes here (from their demo) <<<
+  //     Lessons from bring-up on the 4.3 (see docs/LESSONS_LEARNED.md):
+  //     - Tools > PSRAM must be "OPI PSRAM" (QSPI/Disabled = black screen).
+  //     - Set the RGB panel's bounce_buffer_size_px = 0. This sketch writes settings
+  //       to flash (Preferences); a bounce buffer then crashes with
+  //       "Cache disabled but cached memory region accessed".
+  //     - Program and log through the UART USB-C port, USB CDC On Boot = Disabled.
   // >>> If CAN is muxed with USB, select CAN on the IO expander here <<<
+  //     (EXIO5 high = CAN on GPIO19/20; the native USB port stops working, the UART port is unaffected)
 
   // If Waveshare's port runs LVGL in its own task, wrap these in its lock.
   buildUi();
