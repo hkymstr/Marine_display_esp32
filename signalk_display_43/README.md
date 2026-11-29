@@ -13,6 +13,7 @@ This sketch is self-contained. It drives the RGB panel (ESP-IDF `esp_lcd`), the 
   - **Temperature:** air °F, humidity %, pressure mbar (BME280), and water °F
 - **Day/night:** worked out from the sun's height, using GPS position and time from Signal K
 - **Display mode:** tap the compass to cycle Auto → Day → Night
+- **Setup tab:** WiFi name and password (with network scan), plus Signal K host and port, entered on screen and saved to flash
 
 > Status: not yet tested on hardware. Pins and timings are taken from Waveshare's published pinout for the 4.3.
 
@@ -42,28 +43,36 @@ This sketch is self-contained. It drives the RGB panel (ESP-IDF `esp_lcd`), the 
 | PSRAM | **OPI PSRAM** |
 | Port | the board's COM port |
 
-## 3. Configure and upload
+## 3. Upload and configure
 
-Open `signalk_display_43.ino`, then:
+1. Plug into the USB-C port labeled **UART**. Set **Tools → USB CDC On Boot → Disabled** so Serial Monitor output arrives on that port.
+2. Click **Upload**. If it can't connect, unplug the board, hold **BOOT**, plug it back in, release BOOT, and upload again. Press **RESET** afterwards.
+3. On first start the display opens on the **Setup** tab:
+   - Tap **Scan** and pick your WiFi network, or type the name.
+   - Enter the password, and the Signal K host and port (`192.168.50.121`, `3000` by default).
+   - Tap **Save & connect**. The status line shows the WiFi IP and whether Signal K is connected.
 
-1. Edit the WiFi name and password:
-
-   ```cpp
-   const char* WIFI_SSID = "YOUR_WIFI_NAME";
-   const char* WIFI_PASS = "YOUR_WIFI_PASSWORD";
-   ```
-
-2. Click **Upload**.
-3. Open the Serial Monitor at 115200 baud. You should see:
+   Settings are saved to flash and survive power cycles. Change them at any time on the **Setup** tab.
+4. Serial Monitor at 115200 baud shows each startup step:
 
    ```
    Signal K display starting
    GT911 at 0x5D
-   WiFi up  IP 192.168.50.x  RSSI -55
+   PSRAM: found, 8383388 bytes free
+   Panel started, backlight on
+   LVGL started
+   UI built
+   Starting WiFi
+   Setup done
+   WiFi up  IP 192.168.50.x  RSSI -56
    Signal K connected
    ```
 
-If upload fails to connect, hold **BOOT**, tap **RESET**, release BOOT, and upload again.
+### Display tuning
+
+- `DISPLAY_TEST 1` shows color bars for 2 s at startup. Set it to `0` once you're happy.
+- `PCLK_HZ` (default 14 MHz) sets the pixel clock. If the picture glitches while WiFi is busy, try 12 MHz. If it flickers, try 16 MHz.
+- `USE_BOUNCE_BUFFER` is off on purpose. With it on, the chip crashes when WiFi or settings write to flash ("Cache disabled but cached memory region accessed").
 
 ## 4. Signal K server settings
 

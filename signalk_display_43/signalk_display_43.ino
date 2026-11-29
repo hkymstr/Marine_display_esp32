@@ -17,6 +17,7 @@
 //   Copy lv_conf.h from this folder to Documents\Arduino\libraries\lv_conf.h
 
 #include <WiFi.h>
+#include <Preferences.h>
 #include <Wire.h>
 #include <WebSocketsClient.h>
 #include <ArduinoJson.h>
@@ -40,10 +41,18 @@ LV_FONT_DECLARE(font_huge_110);
 #endif
 
 // ======================= CONFIG =======================
-const char* WIFI_SSID = "YOUR_WIFI_NAME";      // <-- edit
-const char* WIFI_PASS = "YOUR_WIFI_PASSWORD";  // <-- edit
-const char* SK_HOST   = "192.168.50.121";      // Signal K server
-const uint16_t SK_PORT = 3000;
+// Defaults only -- change these on the Setup tab; they're saved to flash.
+const char* DEFAULT_SSID = "";
+const char* DEFAULT_PASS = "";
+const char* DEFAULT_HOST = "192.168.50.121";   // Signal K server
+const uint16_t DEFAULT_PORT = 3000;
+const uint32_t PCLK_HZ = 14 * 1000 * 1000;     // pixel clock; lower = fewer glitches while WiFi is busy
+
+// Active settings (loaded from flash in setup())
+char cfgSsid[33] = "", cfgPass[65] = "", cfgHost[64] = "";
+uint16_t cfgPort = 3000;
+bool skConnected = false;
+Preferences prefs;
 
 const uint16_t UPDATE_MS = 500;         // 2 Hz from Signal K
 const int  UTC_OFFSET_H  = -8;          // fallback day/night from GPS time (PST)
@@ -178,8 +187,8 @@ void handleDelta(uint8_t* payload, size_t len) {
 }
 
 void wsEvent(WStype_t type, uint8_t* payload, size_t len) {
-  if (type == WStype_CONNECTED) { Serial.println("Signal K connected"); subscribe(); }
-  else if (type == WStype_DISCONNECTED) Serial.println("Signal K disconnected");
+  if (type == WStype_CONNECTED) { skConnected = true; Serial.println("Signal K connected"); subscribe(); }
+  else if (type == WStype_DISCONNECTED) { skConnected = false; Serial.println("Signal K disconnected"); }
   else if (type == WStype_TEXT) handleDelta(payload, len);
 }
 
@@ -334,6 +343,166 @@ static void compassDraw(lv_event_t* e) {
 
 void onCompassTap(lv_event_t*) { mode = (Mode)((mode + 1) % 3); }
 
+// ======================= SETUP TAB (WiFi + Signal K settings) =======================
+lv_obj_t *setupPanel, *taSsid, *taPass, *taHost, *taPort, *kb, *scanDd, *statusLbl;
+lv_obj_t* setupLabels[6]; int nSetupLabels = 0;
+int setupTabIndex = 0;
+
+void loadSettings() {
+  prefs.begin("skdisp", true);
+  strlcpy(cfgSsid, prefs.getString("ssid", DEFAULT_SSID).c_str(), sizeof cfgSsid);
+  strlcpy(cfgPass, prefs.getString("pass", DEFAULT_PASS).c_str(), sizeof cfgPass);
+  strlcpy(cfgHost, prefs.getString("host", DEFAULT_HOST).c_str(), sizeof cfgHost);
+  cfgPort = prefs.getUShort("port", DEFAULT_PORT);
+  prefs.end();
+}
+
+void saveSettings() {
+  prefs.begin("skdisp", false);
+  prefs.putString("ssid", cfgSsid);
+  prefs.putString("pass", cfgPass);
+  prefs.putString("host", cfgHost);
+  prefs.putUShort("port", cfgPort);
+  prefs.end();
+}
+
+void connectAll() {
+  Serial.printf("Connecting to WiFi '%s', Signal K %s:%u\n", cfgSsid, cfgHost, cfgPort);
+  ws.disconnect();
+  WiFi.disconnect();
+  if (cfgSsid[0]) WiFi.begin(cfgSsid, cfgPass);
+  ws.begin(cfgHost, cfgPort, "/signalk/v1/stream?subscribe=none");
+}
+
+void hideKeyboard() {
+  lv_keyboard_set_textarea(kb, NULL);
+  lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+}
+
+void onTaFocus(lv_event_t* e) {
+  lv_obj_t* ta = lv_event_get_target(e);
+  lv_keyboard_set_textarea(kb, ta);
+  lv_keyboard_set_mode(kb, ta == taPort ? LV_KEYBOARD_MODE_NUMBER : LV_KEYBOARD_MODE_TEXT_LOWER);
+  lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
+}
+
+void onKbDone(lv_event_t*) { hideKeyboard(); }
+
+void onSave(lv_event_t*) {
+  hideKeyboard();
+  strlcpy(cfgSsid, lv_textarea_get_text(taSsid), sizeof cfgSsid);
+  strlcpy(cfgPass, lv_textarea_get_text(taPass), sizeof cfgPass);
+  strlcpy(cfgHost, lv_textarea_get_text(taHost), sizeof cfgHost);
+  int port = atoi(lv_textarea_get_text(taPort));
+  cfgPort = (port > 0 && port < 65536) ? port : 3000;
+  saveSettings();
+  connectAll();
+  lv_label_set_text(statusLbl, "Saved. Connecting...");
+}
+
+void onScan(lv_event_t*) {
+  hideKeyboard();
+  lv_label_set_text(statusLbl, "Scanning...");
+  lv_refr_now(NULL);
+  int n = WiFi.scanNetworks();          // blocks ~2-3 s
+  String opts = "";
+  for (int i = 0; i < n && i < 15; i++) {
+    String name = WiFi.SSID(i);
+    if (name.length() == 0 || opts.indexOf(name + "\n") >= 0) continue;
+    opts += name + "\n";
+  }
+  WiFi.scanDelete();
+  if (opts.length()) {
+    opts.remove(opts.length() - 1);
+    lv_dropdown_set_options(scanDd, opts.c_str());
+    lv_obj_clear_flag(scanDd, LV_OBJ_FLAG_HIDDEN);
+    lv_dropdown_open(scanDd);
+    lv_label_set_text(statusLbl, "Pick a network");
+  } else lv_label_set_text(statusLbl, "No networks found");
+}
+
+void onScanPick(lv_event_t*) {
+  char buf[33];
+  lv_dropdown_get_selected_str(scanDd, buf, sizeof buf);
+  lv_textarea_set_text(taSsid, buf);
+  lv_obj_add_flag(scanDd, LV_OBJ_FLAG_HIDDEN);
+}
+
+lv_obj_t* setupRow(lv_obj_t* parent, int y, const char* label, const char* value, int w) {
+  lv_obj_t* l = lv_label_create(parent);
+  lv_label_set_text(l, label);
+  lv_obj_set_style_text_font(l, &lv_font_montserrat_20, 0);
+  lv_obj_set_pos(l, 4, y + 10);
+  setupLabels[nSetupLabels++] = l;
+  lv_obj_t* ta = lv_textarea_create(parent);
+  lv_textarea_set_one_line(ta, true);
+  lv_textarea_set_text(ta, value);
+  lv_obj_set_style_text_font(ta, &lv_font_montserrat_20, 0);
+  lv_obj_set_size(ta, w, 46);
+  lv_obj_set_pos(ta, 150, y);
+  lv_obj_add_event_cb(ta, onTaFocus, LV_EVENT_FOCUSED, NULL);
+  lv_obj_add_event_cb(ta, onTaFocus, LV_EVENT_CLICKED, NULL);
+  return ta;
+}
+
+lv_obj_t* setupButton(lv_obj_t* parent, const char* text, int x, int y, int w, lv_event_cb_t cb) {
+  lv_obj_t* b = lv_btn_create(parent);
+  lv_obj_set_size(b, w, 50);
+  lv_obj_set_pos(b, x, y);
+  lv_obj_t* l = lv_label_create(b);
+  lv_label_set_text(l, text);
+  lv_obj_set_style_text_font(l, &lv_font_montserrat_20, 0);
+  lv_obj_center(l);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+  return b;
+}
+
+void buildSetupTab() {
+  lv_obj_t* pg = addPage("Setup");
+  setupTabIndex = lv_obj_get_child_cnt(lv_tabview_get_content(tv)) - 1;
+  setupPanel = lv_obj_create(pg);
+  lv_obj_set_pos(setupPanel, 6, 6);
+  lv_obj_set_size(setupPanel, 788, 398);
+  lv_obj_clear_flag(setupPanel, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_style_border_width(setupPanel, 0, 0);
+  lv_obj_set_style_radius(setupPanel, 8, 0);
+
+  char portStr[8]; snprintf(portStr, sizeof portStr, "%u", cfgPort);
+  taSsid = setupRow(setupPanel, 0,   "WiFi name", cfgSsid, 380);
+  taPass = setupRow(setupPanel, 54,  "Password",  cfgPass, 380);
+  taHost = setupRow(setupPanel, 108, "SK host",   cfgHost, 380);
+  taPort = setupRow(setupPanel, 162, "SK port",   portStr, 160);
+  lv_textarea_set_password_mode(taPass, true);
+  lv_textarea_set_accepted_chars(taPort, "0123456789");
+  lv_textarea_set_max_length(taPort, 5);
+
+  setupButton(setupPanel, "Scan", 545, 0, 120, onScan);
+  setupButton(setupPanel, "Save & connect", 545, 158, 220, onSave);
+
+  scanDd = lv_dropdown_create(setupPanel);
+  lv_obj_set_pos(scanDd, 545, 56);
+  lv_obj_set_width(scanDd, 220);
+  lv_obj_set_style_text_font(scanDd, &lv_font_montserrat_20, 0);
+  lv_obj_add_flag(scanDd, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_event_cb(scanDd, onScanPick, LV_EVENT_VALUE_CHANGED, NULL);
+
+  statusLbl = lv_label_create(setupPanel);
+  lv_obj_set_style_text_font(statusLbl, &lv_font_montserrat_20, 0);
+  lv_obj_set_pos(statusLbl, 4, 230);
+  lv_obj_set_width(statusLbl, 760);
+  lv_label_set_text(statusLbl, "");
+  setupLabels[nSetupLabels++] = statusLbl;
+
+  // keyboard floats above everything, hidden until a field is tapped
+  kb = lv_keyboard_create(lv_layer_top());
+  lv_obj_set_size(kb, 800, 220);
+  lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+  lv_obj_set_style_text_font(kb, &lv_font_montserrat_20, 0);
+  lv_obj_add_event_cb(kb, onKbDone, LV_EVENT_READY, NULL);
+  lv_obj_add_event_cb(kb, onKbDone, LV_EVENT_CANCEL, NULL);
+  lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+}
+
 void buildUi() {
   tv = lv_tabview_create(lv_scr_act(), LV_DIR_BOTTOM, 70);
   lv_obj_t* btns = lv_tabview_get_tab_btns(tv);
@@ -384,6 +553,8 @@ void buildUi() {
   Tile** gO[] = {&tRpm, &tCool, &tOil, &tHrs};  grid("Engine", gT, gU, gO);
   const char* mT[] = {"AIR", "HUMIDITY", "PRESSURE", "WATER"};      const char* mU[] = {"F", "%", "mbar", "F"};
   Tile** mO[] = {&tAir, &tHum, &tPres, &tWat};  grid("Temperature", mT, mU, mO);
+
+  buildSetupTab();
 }
 
 void applyTheme() {
@@ -397,6 +568,8 @@ void applyTheme() {
     lv_obj_set_style_text_color(tiles[i].unit, lv_color_hex(th->unit), 0);
   }
   lv_obj_set_style_bg_color(compass, lv_color_hex(th->tile), 0);
+  lv_obj_set_style_bg_color(setupPanel, lv_color_hex(th->tile), 0);
+  for (int i = 0; i < nSetupLabels; i++) lv_obj_set_style_text_color(setupLabels[i], lv_color_hex(th->value), 0);
   lv_obj_set_style_text_color(hdgLbl, lv_color_hex(th->value), 0);
   lv_obj_set_style_text_color(hdgSub, lv_color_hex(th->title), 0);
 
@@ -465,6 +638,18 @@ void refreshUi(lv_timer_t*) {
   setVal(tHum,  humidity,   100,   0,     "%.0f");
   setVal(tPres, pressurePa, 0.01,  0,     "%.1f");
   setVal(tWat,  waterK,     K2F_S, K2F_O, "%.0f\xC2\xB0");
+
+  // Setup tab status line (only while it's showing)
+  static uint32_t lastStatus = 0;
+  if (lv_tabview_get_tab_act(tv) == setupTabIndex && millis() - lastStatus > 1000) {
+    lastStatus = millis();
+    if (WiFi.isConnected())
+      lv_label_set_text_fmt(statusLbl, "WiFi: connected  %s  (%d dBm)\nSignal K: %s",
+                            WiFi.localIP().toString().c_str(), WiFi.RSSI(),
+                            skConnected ? "connected" : "not connected - check host / port");
+    else
+      lv_label_set_text_fmt(statusLbl, "WiFi: not connected to '%s'\nSignal K: waiting for WiFi", cfgSsid);
+  }
 }
 
 // ======================= BOARD DRIVERS (Waveshare ESP32-S3-Touch-LCD-4.3) =======================
@@ -520,7 +705,7 @@ void boardInit() {
   // RGB panel
   esp_lcd_rgb_panel_config_t cfg = {};
   cfg.clk_src = LCD_CLK_SRC_DEFAULT;
-  cfg.timings.pclk_hz = 16 * 1000 * 1000;
+  cfg.timings.pclk_hz = PCLK_HZ;
   cfg.timings.h_res = LCD_W;
   cfg.timings.v_res = LCD_H;
   cfg.timings.hsync_pulse_width = 4;
@@ -618,6 +803,7 @@ void setup() {
   delay(1500);     // time to open the Serial Monitor
   Serial.println("Signal K display starting");
 
+  loadSettings();
   boardInit();
   lvglInit();      Serial.println("LVGL started");
   buildUi();       Serial.println("UI built");
@@ -628,11 +814,11 @@ void setup() {
   WiFi.persistent(false);        // don't write WiFi settings to flash on every boot
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);          // lower latency, steadier picture
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
   WiFi.setAutoReconnect(true);
-  ws.begin(SK_HOST, SK_PORT, "/signalk/v1/stream?subscribe=none");
   ws.onEvent(wsEvent);
   ws.setReconnectInterval(3000);
+  connectAll();
+  if (!cfgSsid[0]) lv_tabview_set_act(tv, setupTabIndex, LV_ANIM_OFF);   // first run: open Setup
   Serial.println("Setup done");
 }
 
