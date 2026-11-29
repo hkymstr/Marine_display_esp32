@@ -22,6 +22,7 @@
 #include <N2kMessages.h>
 #include "driver/twai.h"
 #include <lvgl.h>
+#include "types.h"
 #include <math.h>
 
 #define USE_CUSTOM_FONTS 1
@@ -90,10 +91,7 @@ tNMEA2000_twai NMEA2000(CAN_TX_PIN, CAN_RX_PIN);
 // =====================================================================
 // Boat data (SI units)
 // =====================================================================
-struct Val {
-  double v = NAN; uint32_t t = 0;
-  bool ok() const { return !isnan(v) && (millis() - t) < 5000; }
-};
+// struct Val is defined in types.h
 inline void set(Val& x, double v) { if (!N2kIsNA(v)) { x.v = v; x.t = millis(); } }
 
 Val hdgT, hdgM, var, stw, sog, cog, aws, awa, twsS, twaS, depth, lat, lon;
@@ -265,7 +263,7 @@ lv_obj_t *tv, *compass, *hdgLbl, *hdgSub, *rateM, *modeM, *busLbl;
 lv_obj_t* setupRows[3]; lv_obj_t* setupLbls[4];
 lv_timer_t* refreshTimer;
 
-struct Tile { lv_obj_t *box, *title, *val, *unit; };
+// struct Tile is defined in types.h
 Tile tiles[20]; int nTiles = 0;
 Tile *tBsp, *tTws, *tTwa, *tDep;
 Tile *tHV, *tHA, *tSoc, *tSV, *tRpm, *tCool, *tOil, *tHrs, *tWat, *tAir, *tEng, *tFrg;
