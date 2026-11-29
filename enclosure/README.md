@@ -27,6 +27,7 @@
     - The hole is 15.5 mm for a PG9 thread (`N2K_D`). Step-drill it to 16.2 mm if your connector is M16 × 1.5. Check its datasheet.
   - **Four M5 bracket-mount inserts** on a 140 × 40 mm pattern. Use M5 × 10 heat-set inserts pressed in from outside; they're blind, so the back stays sealed. They take a rail clamp, a flat bracket or a swing arm. A RAM ball base goes on via an adapter plate. There's no direct AMPS pattern, because a RAM base would cover the connectors.
   - A USB-C bulkhead pilot behind each display. Drill only if you want to program without opening the case.
+- **Inside the back: add-on board bosses**, four per display on a 40 × 25 mm pattern, 6 mm tall, for M2.5 heat-set inserts. They take a board up to about 48 × 33 mm, such as the 12 → 5 V buck converter now or an ISO1042 isolator later. There's about 23 mm from the inside of the back to the display PCBs.
 - **Front cover:** snaps over the front of the housing. A 0.5 mm rib inside the 7 mm skirt clicks into a V-groove around the housing.
 - **Visor:**
   - Top hood plus tapered sides; open at the bottom.

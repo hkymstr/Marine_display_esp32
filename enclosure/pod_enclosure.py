@@ -48,6 +48,10 @@ N2K_D     = 15.5         # NMEA 2000 M12 panel connector hole (PG9 thread). Step
 MOUNT_PATTERN = (140.0, 40.0)   # bracket mounting pattern on the back (M5 heat-set inserts, blind)
 MOUNT_INSERT_D, MOUNT_INSERT_L = 6.4, 10.0   # M5 x 10 heat-set insert (OD ~7 mm)
 MOUNT_BOSS_R = 6.5
+AUX_PATTERN = (40.0, 25.0)  # inside the back: 4x M2.5 bosses per display for an add-on board
+AUX_CENTER_X = 38.0         # (buck converter, isolator, etc.); fits a board up to ~48 x 33 mm
+AUX_H     = 6.0             # boss height above the inside of the back face
+AUX_INSERT_D, AUX_INSERT_L = 3.6, 5.0   # M2.5 heat-set inserts (or 2.2 mm for self-tappers)
 
 def profile(n=0.5):
     """Outer back-shell profile: list of (z, inset) from the joint (z=0) to CAP_H."""
@@ -89,6 +93,16 @@ def mount_positions():
     if E.LAYOUT == "stacked":
         mx, my = my, mx                        # tall box: rotate the pattern
     return [(sx * mx / 2, sy * my / 2) for sx in (-1, 1) for sy in (-1, 1)]
+
+def aux_positions():
+    ax, ay = AUX_PATTERN
+    if E.LAYOUT == "side":
+        centers = [(-AUX_CENTER_X, 2.0), (AUX_CENTER_X, 2.0)]
+    elif E.LAYOUT == "single":
+        centers = [(0.0, 2.0)]
+    else:
+        centers = [(0.0, c[1]) for c in E.CENTERS]
+    return [(cx + sx * ax / 2, cy + sy * ay / 2) for cx, cy in centers for sx in (-1, 1) for sy in (-1, 1)]
 
 def bump_positions():
     return [(sx * E.OX / 2, 0.0) for sx in (-1, 1)]
@@ -152,6 +166,10 @@ def back():
     for (x, y) in mount_positions():
         s |= capped_cylinder((x, y, zt - 8), (x, y, zt + 0.5), MOUNT_BOSS_R)
         s -= capped_cylinder((x, y, CAP_H - MOUNT_INSERT_L), (x, y, CAP_H + 1), MOUNT_INSERT_D / 2)
+    # add-on board bosses on the inside of the back face
+    for (x, y) in aux_positions():
+        s |= capped_cylinder((x, y, zt - AUX_H), (x, y, zt + 0.5), 3.5)
+        s -= capped_cylinder((x, y, zt - AUX_H - 1), (x, y, zt - AUX_H + AUX_INSERT_L), AUX_INSERT_D / 2)
     if GLAND:
         gx, gy = GLAND
         s -= capped_cylinder((gx, gy, zt - 1), (gx, gy, CAP_H + 1), E.GLAND_D / 2)
