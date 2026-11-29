@@ -38,8 +38,10 @@ Download **Arduino IDE 2.x** for Windows from arduino.cc/en/software and install
 2. Copy the `marine_display` folder into the sketchbook folder:
    ```
    <sketchbook>\marine_display\marine_display.ino
-      <sketchbook>\marine_display\lv_conf.h
+   <sketchbook>\marine_display\lv_conf.h
+   <sketchbook>\marine_display\font_d150.c   (and font_d120/d96/d75/d60.c)
    ```
+   Copy the whole folder. The five `font_d*.c` files are the big-number fonts, and the IDE compiles them automatically. If any are missing you'll get `undefined reference to font_d150` (or a similar name) at link time.
 3. **Copy `lv_conf.h` into the libraries folder too.** It must sit next to the `lvgl` folder, not inside it:
    ```
    <sketchbook>\libraries\lv_conf.h
@@ -165,6 +167,7 @@ On the Signal K server, turn on **Security → Allow Readonly Access**.
 | What you see | Cause | Fix |
 |---|---|---|
 | Compile error `'Val'/'Tile' does not name a type` | Old copy of the sketch | Use the current `marine_display.ino`, which defines these near the top |
+| Link error `undefined reference to font_d150` | Font .c files not copied | Copy all `font_d*.c` files into the sketch folder |
 | Compile error about `lv_conf.h` or `LV_...` | `lv_conf.h` not in `<sketchbook>\libraries\`, or LVGL 9 installed | Copy `lv_conf.h` there and install lvgl **8.4.0** |
 | Upload stuck at `Connecting...` | Board not in download mode | Use the BOOT procedure in section 4 |
 | Upload OK, Serial Monitor blank | **USB CDC On Boot** doesn't match the socket, or another window holds the port | UART socket + CDC **Disabled**; close other monitors; press RESET |

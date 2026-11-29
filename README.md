@@ -30,10 +30,16 @@ A touch-screen boat instrument display for the **Waveshare ESP32-S3-Touch-LCD-4.
   - the rose rotates so the heading is always at the top, with a heading box under the lubber mark
   - red and green close-hauled sectors
   - a blue **T** true-wind marker with a wind line, and an amber COG marker
+  - a boat silhouette in the centre, with see-through red/green cones (20–60° off the bow)
+  - a large **TWD** (true wind direction) box inside the rose
   - corners: **BSPD**, **TWA** (red for port, green for starboard), **DEPTH**, **TWS**
 - **Electrical:** volts and amps for three battery channels (House / Solar / Pi by default).
 - **Engine:** RPM, coolant temperature, oil pressure, hours.
-- **Temperature:** air temperature, humidity, barometric pressure, water temperature.
+- **Temperature:** air temperature, humidity, barometric pressure (inHg, 2 decimals), water temperature.
+- **Big numbers:** built-in Montserrat SemiBold digit fonts at 150/120/96/75/60 px.
+  - Boat, Engine and Temperature values start at 150 px; Electrical values are fixed at 75 px max.
+  - Any value of 100 or more drops its decimals (depth 143, air 104°, current -113).
+  - If a value still doesn't fit its tile, it steps down to the next font size automatically.
 - **Automatic day/night theme** from the sun's elevation, using GPS position and time from either source. Tap the compass to cycle Auto / Day / Night.
 - **Derived values when sensors don't provide them:**
   - true wind from apparent wind plus boat speed
@@ -42,17 +48,27 @@ A touch-screen boat instrument display for the **Waveshare ESP32-S3-Touch-LCD-4.
 - **Stale data** shows `--` after 5 s.
 - **Self-contained drivers** for the RGB panel (esp_lcd), the GT911 touch controller, and the CH422G expander. No Waveshare demo code is needed.
 
+## Screens
+
+Rendered from the actual firmware drawing code (LVGL on a host PC):
+
+![Pages](docs/screens/pages.png)
+
+![Light theme and Setup](docs/screens/light_and_setup.png)
+
 ## Repository layout
 
 ```
 marine_display/
   marine_display.ino   Main sketch (both boards, both data sources)
   lv_conf.h            LVGL 8.4 config: copy to <sketchbook>\libraries\
+  font_d150.c ... font_d60.c   Built-in big digit fonts (compiled automatically)
 docs/
   PROGRAMMING.md       Step-by-step programming guide
   LESSONS_LEARNED.md   Bring-up notes, pitfalls, verified pin map
 tools/
-  make_fonts.sh        Generates the larger 72/110 pt digit fonts (optional)
+  make_digit_fonts.py  Regenerates font_dNNN.c (Python + Pillow + Montserrat TTF)
+  make_fonts.sh        Older lv_font_conv script (no longer needed)
 extras/legacy/         Earlier single-source sketches, kept for reference
 ```
 
