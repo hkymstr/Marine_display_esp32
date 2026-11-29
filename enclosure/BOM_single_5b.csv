@@ -1,0 +1,26 @@
+Section,Item,Qty,Part / example,Notes
+Electronics,Display,1,Waveshare ESP32-S3-Touch-LCD-5B,"5"", 1024 × 600. 7–36 V input and CAN on its terminals. Needs a 5B (1024 × 600) build of the firmware."
+Electronics,"NMEA 2000 panel connector, male",1,Amphenol HMC-05PMMS-SF8001 (or Actisense A2K-PMW-M),"M12 A-coded 5-pin, front nut, IP68. Case hole is 15.5 mm (PG9): check the connector's thread."
+Electronics,"Wire, 22 AWG tinned marine",1,"Red, black, white, blue","Connector to the board's terminals: pin 2 (+12 V) and 3 (0 V) to power, pin 4 CAN-H, pin 5 CAN-L. About 0.5 m of each."
+Electronics,"Bootlace ferrules, 22 AWG",1,Assortment,For the screw terminals.
+Electronics,Heat-shrink tubing assortment,1,Adhesive-lined,
+Network,NMEA 2000 drop cable,1,"Micro-C, female to male, 1–2 m",Length to suit the run from the backbone.
+Network,NMEA 2000 T connector,1,Micro-C T,Skip if the backbone has a free drop port.
+Printed parts,Front housing,1,pod_single_5b_housing.stl,"ASA or PETG, front face down."
+Printed parts,Contoured back shell,1,pod_single_5b_back.stl,"ASA or PETG, back face down, no supports."
+Printed parts,Front cover,1,pod_single_5b_front_cover.stl,Face down.
+Printed parts,Sun visor,1,pod_single_5b_visor.stl,Lying on its top as exported.
+Printed parts,Gasket,1,pod_single_5b_gasket.stl,TPU 95A. Or use the silicone O-ring cord below.
+Printed parts,Filament,1,"ASA, white or light gray, 1 kg spool",Plenty for all parts. Light colors run cooler in the sun. PETG works too.
+Hardware,"M3 heat-set insert, 5.7 mm long",6,"M3 × 5.7, OD about 4 mm",Housing rim (4.1 mm holes). Buy a few spares.
+Hardware,"M3 × 12 socket-head screw, A4 stainless",6,DIN 912 / ISO 4762,Back shell to housing.
+Hardware,"M3 heat-set insert, 3 mm long",2,M3 × 3,"Visor thumbscrew points. Blind, so the wall stays sealed."
+Hardware,"M3 thumbscrew, stainless",2,"Knurled head, 8–10 mm thread",Holds the visor.
+Hardware,"M5 heat-set insert, 10 mm long",4,"M5 × 10, OD about 7 mm","Bracket mounting pattern, 100 × 50 mm on the back."
+Hardware,"Silicone O-ring cord, 2.0 mm",1,About 0.5 m,Only if you don't print the TPU gasket. The groove is 476 mm long.
+Hardware,"Closed-cell foam, 3 mm, adhesive-backed",1,EPDM or neoprene sheet,Cut 4 pads about 8 mm across for the pressure posts.
+Front,"5"" GPS screen protector, anti-glare",1,"Tempered glass, about 108 × 65 mm",Must fit inside the 110 × 67 mm window. Buy spares.
+Front,Clear marine silicone or VHB tape,1,"Clear silicone sealant, or 3M VHB 4910",Seals the display's glass to the front lip.
+Optional,Waterproof USB-C bulkhead with cap,1,"Panel-mount USB-C, IP67",Lets you program without opening the case. Drill the pilot on the back.
+Optional,M2.5 heat-set insert + M2.5 × 6 screw,4,"M2.5, OD about 3.5 mm",Only if you add a board on the spare bosses inside the back.
+Optional,Isolated CAN transceiver,1,TI ISO1042,Future option. Would go on the spare bosses.

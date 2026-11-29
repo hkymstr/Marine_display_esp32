@@ -1,3 +1,35 @@
+# Single-display pod: Waveshare ESP32-S3-Touch-LCD-5B (current build)
+
+One 5" 1024 × 600 display, with 7–36 V and CAN on its terminals. It's the same NavPod-style design as the dual pod below: contoured back shell, snap-on front cover, visor, a gasketed seal, and one NMEA 2000 panel connector.
+
+![5B section](pod_5b_section.png)
+
+![5B back face](pod_5b_back_face.png)
+
+**Size:** 142.6 × 114.2 × 40 mm. The window is 110 × 67 mm. All parts print easily on a 256 mm bed.
+
+**Files:**
+- STLs: `pod_single_5b_stl.zip` (housing, back, gasket, front cover, visor)
+- Parts list: `BOM_single_5b.csv`
+- Build: `python3 pod_enclosure.py` (5B single is now the default), or `--board 5B --layout single`
+
+**Back face:**
+- One NMEA 2000 connector, low on the centre line (`N2K` in `pod_enclosure.py`).
+- An optional USB-C bulkhead pilot, high on the centre line.
+- Four M5 bracket inserts on a 100 × 50 mm pattern.
+- Four spare M2.5 bosses inside.
+- Six M3 screws hold the back on.
+
+**Wiring:** connector pins 2 and 3 go to the 5B's 7–36 V input, and pins 4 and 5 go to CAN H/L, with ferrules on the wire ends. No buck converter is needed.
+
+**Measure your 5B before printing.** Waveshare publishes only the 127.7 × 87.45 mm outline. Check these in `build_enclosure.py` (`BOARDS["5B"]`):
+- **`module_t`** (default 9 mm): front of the glass to the back of the PCB at its corners. This sets the post length.
+- **`aa`** (default 108.0 × 64.8 mm) and **`AP_OFFSET`:** the visible screen size, and whether it's centred on the outline.
+- **Connector position:** the NMEA 2000 connector body reaches about 17 mm into the case at the lower centre. Make sure it clears the board's back terminal block, or move `N2K`.
+- **Posts:** they press about 6 mm in from the PCB corners. Make sure no parts sit there.
+
+---
+
 # NavPod-style dual enclosure (two displays side by side)
 
 **Built for the Waveshare ESP32-S3-Touch-LCD-4.3B.** It's 550 nits, about twice as bright as the plain 4.3, and takes 12 V and CAN on its back terminal block. The original 4.3 version is still available with `--board 4.3`.

@@ -67,16 +67,22 @@ BOARDS = {
     # block, so no plugs at the ends. MEASURE: module_t (glass front to PCB back) and whether
     # the active area is centred on that outline (AP_OFFSET).
     "4.3B": {"outline": (112.4, 75.1), "end_single": 4.0, "end_side": 4.0, "module_t": 9.0},
+    # ESP32-S3-Touch-LCD-5B: 127.7 x 87.45 (Waveshare), 5" 1024 x 600, 7-36 V + CAN on terminals.
+    # MEASURE: module_t, and the active area (aa) and whether it is centred (AP_OFFSET).
+    "5B":   {"outline": (127.7, 87.45), "end_single": 4.0, "end_side": 4.0, "module_t": 9.0,
+             "aa": (108.0, 64.8)},
 }
 BOARD = "4.3"
 
 def set_board(name):
-    global BOARD, GLASS, PX, PY, MODULE_T
+    global BOARD, GLASS, PX, PY, MODULE_T, AA, AX, AY
     BOARD = name
     b = BOARDS[name]
     GLASS = b["outline"]
     MODULE_T = b["module_t"]
+    AA = b.get("aa", (95.04, 53.86))            # 4.3" 800x480 active area by default
     PX, PY = GLASS[0] + 2 * GLASS_CLR, GLASS[1] + 2 * GLASS_CLR
+    AX, AY = AA[0] + 2 * AP_MARGIN, AA[1] + 2 * AP_MARGIN
 
 PX, PY = GLASS[0] + 2 * GLASS_CLR, GLASS[1] + 2 * GLASS_CLR
 AX, AY = AA[0] + 2 * AP_MARGIN, AA[1] + 2 * AP_MARGIN

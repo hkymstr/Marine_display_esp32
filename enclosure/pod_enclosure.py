@@ -48,6 +48,7 @@ BED       = 256.0        # printer bed size the parts are checked against
 N2K_D     = 15.5         # NMEA 2000 M12 panel connector hole (PG9 thread). Step-drill to 16.2 for M16 x 1.5
 MOUNT_PATTERN = (140.0, 40.0)   # bracket mounting pattern on the back (M5 heat-set inserts, blind)
 MOUNT_INSERT_D, MOUNT_INSERT_L = 6.4, 10.0   # M5 x 10 heat-set insert (OD ~7 mm)
+MOUNT_PATTERN_SINGLE = (100.0, 50.0)          # single display: 4x M5 on 100 x 50 mm
 MOUNT_BOSS_R = 6.5
 AUX_PATTERN = (40.0, 25.0)  # inside the back: 4x M2.5 bosses per display for an add-on board
 AUX_CENTER_X = 38.0         # (buck converter, isolator, etc.); fits a board up to ~48 x 33 mm
@@ -93,6 +94,8 @@ def mount_positions():
     mx, my = MOUNT_PATTERN
     if E.LAYOUT == "stacked":
         mx, my = my, mx                        # tall box: rotate the pattern
+    elif E.LAYOUT == "single":
+        mx, my = MOUNT_PATTERN_SINGLE          # narrower back face
     return [(sx * mx / 2, sy * my / 2) for sx in (-1, 1) for sy in (-1, 1)]
 
 def aux_positions():
@@ -235,7 +238,9 @@ def configure(layout):
         GLAND = None; N2K = [(0.0, 14.0), (0.0, -16.0)]
         USB = [(-dx - 32.0, -12.0), (dx + 32.0, -12.0)]
     elif layout == "single":
-        GLAND = None; N2K = [(-32.0, -12.0)]; USB = [(32.0, -12.0)]
+        # N2K connector low and USB-C pilot high on the centre line, clear of the bosses.
+        # MEASURE: keep the connector body clear of the board's back terminal block.
+        GLAND = None; N2K = [(0.0, -22.0)]; USB = [(0.0, 24.0)]
     else:
         dy = E.PY / 2 + E.GAP / 2
         GLAND = None; N2K = [(-32.0, dy + 15.0), (-32.0, -dy - 15.0)]
@@ -249,15 +254,15 @@ def back_print():
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--layout", default="side", choices=["single", "side", "stacked"])
-    ap.add_argument("--board", default="4.3B", choices=list(E.BOARDS))
+    ap.add_argument("--layout", default="single", choices=["single", "side", "stacked"])
+    ap.add_argument("--board", default="5B", choices=list(E.BOARDS))
     ap.add_argument("--step", type=float, default=0.3)
     ap.add_argument("parts", nargs="*", default=list(PARTS))
     a = ap.parse_args()
     E.set_board(a.board)
     configure(a.layout)
     prefix = {"single": "pod_single_", "side": "pod_dual_", "stacked": "pod_stacked_"}[a.layout]
-    prefix += {"4.3": "", "4.3B": "43b_"}[a.board]
+    prefix += {"4.3": "", "4.3B": "43b_", "5B": "5b_"}[a.board]
     for w in a.parts:
         f = back_print() if w == "back" else PARTS[w]()
         step = a.step / 2 if w == "gasket" else a.step
