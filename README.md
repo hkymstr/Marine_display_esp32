@@ -62,6 +62,10 @@ Rendered from the actual firmware drawing code (LVGL on a host PC):
 
 ![Light theme and Setup](docs/screens/light_and_setup.png)
 
+## Enclosure
+
+A 3D-printable waterproof housing with a front window, gasketed back cover, cable gland and RAM/AMPS mount: see [enclosure/README.md](enclosure/README.md).
+
 ## Repository layout
 
 ```
@@ -75,6 +79,7 @@ docs/
 tools/
   make_digit_fonts.py  Regenerates font_dNNN.c (Python + Pillow + Montserrat TTF)
   make_fonts.sh        Older lv_font_conv script (no longer needed)
+enclosure/             3D-printable waterproof housing (OpenSCAD + STLs)
 extras/legacy/         Earlier single-source sketches, kept for reference
 ```
 
