@@ -5,7 +5,7 @@
 set -euo pipefail
 
 TTF="${1:-Montserrat-SemiBold.ttf}"
-OUT="$(dirname "$0")/../n2k_compass_display"
+OUT="$(dirname "$0")/../marine_display"
 
 # Glyphs: space ! " # $ % & ' ( ) * + , - . / 0-9 and the degree sign
 RANGE="0x20-0x39,0xB0"

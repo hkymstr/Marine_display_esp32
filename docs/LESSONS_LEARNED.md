@@ -2,7 +2,7 @@
 
 These notes come from bringing up the original **Waveshare ESP32-S3-Touch-LCD-4.3** on 2026-11-28, using Arduino IDE 2.3 on Windows, ESP32 core 3.x, and LVGL 8.4. They apply equally to the **4.3B** (the NMEA 2000 build on `main`) and the other Waveshare ESP32-S3 RGB boards (5", 7").
 
-The working, tested 4.3 build is on branch **`waveshare-4.3-signalk`** (`signalk_display_43/`), with its own `PROGRAMMING.md`.
+The main build (`marine_display/`) uses all of these fixes. The first tested 4.3 build is kept on branch **`waveshare-4.3-signalk`**.
 
 ---
 
@@ -120,5 +120,5 @@ From Waveshare's docs, and confirmed on hardware:
 ## 12. Quick bring-up checklist
 
 1. Run a **serial counter sketch** first (prints 1–10). It proves the port, the CDC setting, and the upload path before the display is involved.
-2. **Color-bar test** straight to the panel (`DISPLAY_TEST 1` in `signalk_display_43`). It proves PSRAM, pins, and timing before LVGL.
+2. **Color-bar test** straight to the panel (`DISPLAY_TEST 1` in `marine_display`). It proves PSRAM, pins, and timing before LVGL.
 3. Then LVGL, then WiFi, then data, with a `Serial.println` at each stage so a crash points at the step that failed.
