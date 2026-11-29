@@ -1,0 +1,567 @@
+// Signal K compass display -- Waveshare ESP32-S3-Touch-LCD-4.3 (800x480), standalone
+//
+// Pages (bottom tabs): Boat | Electrical | Engine | Temperature
+// Data:  Signal K server over WiFi (WebSocket), 2 Hz
+// Theme: light by day, dark at night (Signal K sun state or GPS time).
+//        Tap the compass to cycle Auto -> Day -> Night.
+//
+// Self-contained: drives the RGB panel (esp_lcd), GT911 touch and CH422G expander
+// directly -- no Waveshare demo code needed.
+//
+// Arduino IDE setup (see README in this folder):
+//   Board package : esp32 by Espressif Systems 3.0.x or 3.1.x
+//   Board         : ESP32S3 Dev Module
+//   Flash Size 8MB (or 16MB), PSRAM: "OPI PSRAM", Partition: "Huge APP (3MB No OTA)"
+//   USB CDC On Boot: Enabled
+//   Libraries     : lvgl 8.4.0 (NOT 9.x), ArduinoJson 7.x, WebSockets (Markus Sattler)
+//   Copy lv_conf.h from this folder to Documents\Arduino\libraries\lv_conf.h
+
+#include <WiFi.h>
+#include <Wire.h>
+#include <WebSocketsClient.h>
+#include <ArduinoJson.h>
+#include <lvgl.h>
+#include <math.h>
+#include "esp_lcd_panel_ops.h"
+#include "esp_lcd_panel_rgb.h"
+
+#define USE_CUSTOM_FONTS 0
+#if USE_CUSTOM_FONTS
+LV_FONT_DECLARE(font_big_72);
+LV_FONT_DECLARE(font_huge_110);
+#define FONT_BIG  (&font_big_72)
+#define FONT_HUGE (&font_huge_110)
+#else
+#define FONT_BIG  (&lv_font_montserrat_48)
+#define FONT_HUGE (&lv_font_montserrat_48)
+#endif
+
+// ======================= CONFIG =======================
+const char* WIFI_SSID = "YOUR_WIFI_NAME";      // <-- edit
+const char* WIFI_PASS = "YOUR_WIFI_PASSWORD";  // <-- edit
+const char* SK_HOST   = "192.168.50.121";      // Signal K server
+const uint16_t SK_PORT = 3000;
+
+const uint16_t UPDATE_MS = 500;         // 2 Hz from Signal K
+const int  UTC_OFFSET_H  = -8;          // fallback day/night from GPS time (PST)
+const int  DAY_START_H   = 7, DAY_END_H = 18;
+
+// Signal K paths that vary boat to boat -- check the Data Browser and edit
+#define BATT_HOUSE "electrical.batteries.0"
+#define BATT_START "electrical.batteries.1"
+#define ENGINE     "propulsion.port"    // N2K engine instance 0 often appears as "port"
+#define DEPTH_PATH "environment.depth.belowTransducer"
+
+// ======================= DATA =======================
+struct Val {
+  double v = NAN; uint32_t t = 0;
+  bool ok() const { return !isnan(v) && (millis() - t) < 5000; }
+};
+
+Val hdgT, hdgM, stw, sog, cogT, tws, twa, depth;
+Val houseV, houseA, houseSoc, startV;
+Val rpmHz, coolantK, oilPa, runS;
+Val waterK, airK, engRoomK, fridgeK;
+
+struct Sub { const char* path; Val* val; };
+Sub subs[] = {
+  {"navigation.headingTrue", &hdgT},
+  {"navigation.headingMagnetic", &hdgM},
+  {"navigation.speedThroughWater", &stw},
+  {"navigation.speedOverGround", &sog},
+  {"navigation.courseOverGroundTrue", &cogT},
+  {"environment.wind.speedTrue", &tws},
+  {"environment.wind.angleTrueWater", &twa},
+  {DEPTH_PATH, &depth},
+  {BATT_HOUSE ".voltage", &houseV},
+  {BATT_HOUSE ".current", &houseA},
+  {BATT_HOUSE ".capacity.stateOfCharge", &houseSoc},
+  {BATT_START ".voltage", &startV},
+  {ENGINE ".revolutions", &rpmHz},
+  {ENGINE ".temperature", &coolantK},
+  {ENGINE ".oilPressure", &oilPa},
+  {ENGINE ".runTime", &runS},
+  {"environment.water.temperature", &waterK},
+  {"environment.outside.temperature", &airK},
+  {"environment.inside.engineRoom.temperature", &engRoomK},
+  {"environment.inside.refrigerator.temperature", &fridgeK},
+};
+const int NSUBS = sizeof(subs) / sizeof(subs[0]);
+
+// day/night inputs
+char sunState[12] = "";  uint32_t sunT = 0;   // environment.sun (signalk-derived-data)
+int  gpsHourUtc = -1;    uint32_t gpsT = 0;   // navigation.datetime
+
+WebSocketsClient ws;
+
+// ======================= SIGNAL K =======================
+void subscribe() {
+  JsonDocument doc;
+  doc["context"] = "vessels.self";
+  JsonArray arr = doc["subscribe"].to<JsonArray>();
+  for (int i = 0; i < NSUBS; i++) {
+    JsonObject o = arr.add<JsonObject>();
+    o["path"] = subs[i].path; o["period"] = UPDATE_MS; o["policy"] = "fixed";
+  }
+  for (const char* p : {"environment.sun", "navigation.datetime"}) {
+    JsonObject o = arr.add<JsonObject>();
+    o["path"] = p; o["period"] = 60000; o["policy"] = "fixed";
+  }
+  String s; serializeJson(doc, s);
+  ws.sendTXT(s);
+}
+
+void handleDelta(uint8_t* payload, size_t len) {
+  JsonDocument doc;
+  if (deserializeJson(doc, payload, len)) return;
+  JsonArray updates = doc["updates"];
+  if (updates.isNull()) return;
+  for (JsonObject u : updates) {
+    for (JsonObject v : u["values"].as<JsonArray>()) {
+      const char* p = v["path"];
+      if (!p) continue;
+      if (!strcmp(p, "environment.sun")) {
+        strlcpy(sunState, v["value"] | "", sizeof sunState); sunT = millis(); continue;
+      }
+      if (!strcmp(p, "navigation.datetime")) {          // "2026-11-28T23:40:00.000Z"
+        const char* s = v["value"] | "";
+        if (strlen(s) >= 13) { gpsHourUtc = atoi(s + 11); gpsT = millis(); }
+        continue;
+      }
+      if (!v["value"].is<double>()) continue;
+      for (int i = 0; i < NSUBS; i++)
+        if (!strcmp(p, subs[i].path)) { subs[i].val->v = v["value"]; subs[i].val->t = millis(); break; }
+    }
+  }
+}
+
+void wsEvent(WStype_t type, uint8_t* payload, size_t len) {
+  if (type == WStype_CONNECTED) { Serial.println("Signal K connected"); subscribe(); }
+  else if (type == WStype_DISCONNECTED) Serial.println("Signal K disconnected");
+  else if (type == WStype_TEXT) handleDelta(payload, len);
+}
+
+// ======================= THEME =======================
+struct Theme { uint32_t screen, tile, title, value, unit, ring, tick, tabBar, tabOn; };
+const Theme DARK  = {0x000000, 0x101820, 0x8AA4B8, 0xFFFFFF, 0x8AA4B8, 0x5A6B78, 0x8AA4B8, 0x161C22, 0x1F2830};
+const Theme LIGHT = {0xE6EBEF, 0xFFFFFF, 0x5A6B78, 0x0B1620, 0x5A6B78, 0x9AA8B3, 0x5A6B78, 0xD5DCE2, 0xFFFFFF};
+const Theme* th = &DARK;
+
+enum Mode { AUTO, DAY, NIGHT } mode = AUTO;
+
+bool isNightNow() {
+  if (mode == DAY) return false;
+  if (mode == NIGHT) return true;
+  if (sunT && millis() - sunT < 15UL * 60 * 1000)   // trust the sun state if recent
+    return strcmp(sunState, "day") && strcmp(sunState, "sunrise") && strcmp(sunState, "sunset");
+  if (gpsHourUtc >= 0) {
+    int h = ((gpsHourUtc + UTC_OFFSET_H) % 24 + 24) % 24;
+    return h < DAY_START_H || h >= DAY_END_H;
+  }
+  return th == &DARK;                               // no info: keep current
+}
+
+// ======================= UI =======================
+const lv_color_t RED = lv_color_hex(0xFF3B30), GREEN = lv_color_hex(0x34C759), AMBER = lv_color_hex(0xF5A623);
+
+lv_obj_t* tv;
+lv_obj_t* compass;
+lv_obj_t *hdgLbl, *hdgSub;
+
+struct Tile { lv_obj_t *box, *title, *val, *unit; };
+Tile tiles[20]; int nTiles = 0;
+
+// Boat page tiles
+Tile *tBsp, *tTws, *tTwa, *tDep;
+// 2x2 page tiles
+Tile *tHV, *tHA, *tSoc, *tSV, *tRpm, *tCool, *tOil, *tHrs, *tWat, *tAir, *tEng, *tFrg;
+
+Tile* addTile(lv_obj_t* page, int x, int y, int w, int h, const char* title,
+              const char* unit, const lv_font_t* font) {
+  Tile& t = tiles[nTiles++];
+  t.box = lv_obj_create(page);
+  lv_obj_set_pos(t.box, x, y); lv_obj_set_size(t.box, w, h);
+  lv_obj_clear_flag(t.box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_style_border_width(t.box, 0, 0);
+  lv_obj_set_style_radius(t.box, 8, 0);
+  lv_obj_set_style_pad_all(t.box, 10, 0);
+
+  t.title = lv_label_create(t.box);
+  lv_label_set_text(t.title, title);
+  lv_obj_set_style_text_font(t.title, &lv_font_montserrat_20, 0);
+  lv_obj_align(t.title, LV_ALIGN_TOP_LEFT, 0, 0);
+
+  t.val = lv_label_create(t.box);
+  lv_label_set_text(t.val, "--");
+  lv_obj_set_style_text_font(t.val, font, 0);
+  lv_obj_align(t.val, LV_ALIGN_CENTER, 0, 6);
+
+  t.unit = lv_label_create(t.box);
+  lv_label_set_text(t.unit, unit);
+  lv_obj_set_style_text_font(t.unit, &lv_font_montserrat_22, 0);
+  lv_obj_align(t.unit, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+  return &t;
+}
+
+lv_obj_t* addPage(const char* name) {
+  lv_obj_t* p = lv_tabview_add_tab(tv, name);
+  lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_style_pad_all(p, 0, 0);
+  lv_obj_set_style_bg_opa(p, LV_OPA_TRANSP, 0);
+  return p;
+}
+
+// ---- compass drawing (north-up rose, heading arrow, true wind + COG markers) ----
+static inline lv_point_t pol(lv_coord_t cx, lv_coord_t cy, float bearingDeg, float r) {
+  float a = bearingDeg * (float)M_PI / 180.0f;
+  return {(lv_coord_t)lroundf(cx + r * sinf(a)), (lv_coord_t)lroundf(cy - r * cosf(a))};
+}
+
+static void drawTriangle(lv_draw_ctx_t* ctx, lv_coord_t cx, lv_coord_t cy, float b,
+                         float rTip, float rBase, float halfDeg, lv_color_t c) {
+  lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
+  d.bg_color = c; d.bg_opa = LV_OPA_COVER;
+  lv_point_t pts[3] = {pol(cx, cy, b, rTip), pol(cx, cy, b - halfDeg, rBase), pol(cx, cy, b + halfDeg, rBase)};
+  lv_draw_polygon(ctx, &d, pts, 3);
+}
+
+double headingDeg(bool& isTrue) {
+  isTrue = hdgT.ok();
+  const Val& h = isTrue ? hdgT : hdgM;
+  return h.ok() ? h.v * 180.0 / M_PI : NAN;
+}
+
+static void compassDraw(lv_event_t* e) {
+  lv_obj_t* obj = lv_event_get_target(e);
+  lv_draw_ctx_t* ctx = lv_event_get_draw_ctx(e);
+  lv_area_t a; lv_obj_get_coords(obj, &a);
+  lv_coord_t cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2;
+  float R = lv_area_get_width(&a) / 2.0f - 2;
+
+  // outer ring
+  lv_draw_arc_dsc_t arc; lv_draw_arc_dsc_init(&arc);
+  arc.color = lv_color_hex(th->ring); arc.width = 3;
+  lv_point_t c = {cx, cy};
+  lv_draw_arc(ctx, &arc, &c, (uint16_t)R, 0, 360);
+
+  // ticks + labels
+  lv_draw_line_dsc_t ln; lv_draw_line_dsc_init(&ln);
+  lv_draw_label_dsc_t lb; lv_draw_label_dsc_init(&lb);
+  lb.align = LV_TEXT_ALIGN_CENTER;
+  for (int b = 0; b < 360; b += 10) {
+    bool major = (b % 30) == 0;
+    ln.color = lv_color_hex(major ? th->value : th->tick);
+    ln.width = major ? 4 : 2;
+    lv_point_t p1 = pol(cx, cy, b, R - 3), p2 = pol(cx, cy, b, R - (major ? 26 : 14));
+    lv_draw_line(ctx, &ln, &p1, &p2);
+    if (major) {
+      char txt[4];
+      const char* card = b == 0 ? "N" : b == 90 ? "E" : b == 180 ? "S" : b == 270 ? "W" : nullptr;
+      if (card) strcpy(txt, card); else snprintf(txt, sizeof txt, "%d", b);
+      lb.font = card ? &lv_font_montserrat_28 : &lv_font_montserrat_22;
+      lb.color = (b == 0) ? RED : lv_color_hex(th->value);
+      lv_point_t q = pol(cx, cy, b, R - 50);
+      lv_coord_t lh = lv_font_get_line_height(lb.font);
+      lv_area_t la = {(lv_coord_t)(q.x - 30), (lv_coord_t)(q.y - lh / 2), (lv_coord_t)(q.x + 30), (lv_coord_t)(q.y + lh / 2)};
+      lv_draw_label(ctx, &lb, &la, txt, NULL);
+    }
+  }
+
+  bool isTrue; double hdg = headingDeg(isTrue);
+
+  // COG marker (amber) and true wind direction marker (green), on the tick band
+  if (cogT.ok()) drawTriangle(ctx, cx, cy, cogT.v * 180 / M_PI, R - 30, R - 6, 4, AMBER);
+  if (!isnan(hdg) && twa.ok()) drawTriangle(ctx, cx, cy, hdg + twa.v * 180 / M_PI, R - 34, R - 2, 6, GREEN);
+
+  // heading arrow (red) between labels and centre readout
+  if (!isnan(hdg)) {
+    drawTriangle(ctx, cx, cy, hdg, R - 70, R - 108, 9, RED);
+    ln.color = RED; ln.width = 10;
+    lv_point_t s1 = pol(cx, cy, hdg, R - 106), s2 = pol(cx, cy, hdg, R - 128);
+    lv_draw_line(ctx, &ln, &s1, &s2);
+  }
+}
+
+void onCompassTap(lv_event_t*) { mode = (Mode)((mode + 1) % 3); }
+
+void buildUi() {
+  tv = lv_tabview_create(lv_scr_act(), LV_DIR_BOTTOM, 70);
+  lv_obj_t* btns = lv_tabview_get_tab_btns(tv);
+  lv_obj_set_style_text_font(btns, &lv_font_montserrat_28, 0);
+
+  // ---- Boat: 4 corner tiles + compass ----
+  lv_obj_t* p = addPage("Boat");
+  tBsp = addTile(p,   6,   6, 188, 197, "BOAT SPD", "kn", FONT_BIG);
+  tTws = addTile(p,   6, 207, 188, 197, "TWS",      "kn", FONT_BIG);
+  tTwa = addTile(p, 606,   6, 188, 197, "TWA",      "",   FONT_BIG);
+  tDep = addTile(p, 606, 207, 188, 197, "DEPTH",    "ft", FONT_BIG);
+
+  compass = lv_obj_create(p);
+  lv_obj_set_size(compass, 396, 396);
+  lv_obj_set_pos(compass, 202, 7);
+  lv_obj_set_style_radius(compass, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_border_width(compass, 0, 0);
+  lv_obj_clear_flag(compass, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(compass, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(compass, compassDraw, LV_EVENT_DRAW_MAIN_END, NULL);
+  lv_obj_add_event_cb(compass, onCompassTap, LV_EVENT_CLICKED, NULL);
+
+  hdgLbl = lv_label_create(compass);
+  lv_obj_set_style_text_font(hdgLbl, FONT_BIG, 0);
+  lv_label_set_text(hdgLbl, "--");
+  lv_obj_align(hdgLbl, LV_ALIGN_CENTER, 0, -6);
+  hdgSub = lv_label_create(compass);
+  lv_obj_set_style_text_font(hdgSub, &lv_font_montserrat_22, 0);
+  lv_label_set_text(hdgSub, "HDG");
+  lv_obj_align(hdgSub, LV_ALIGN_CENTER, 0, 52);
+
+  // ---- 2x2 pages ----
+  auto grid = [&](const char* name, const char* t[4], const char* u[4], Tile** out[4]) {
+    lv_obj_t* pg = addPage(name);
+    for (int i = 0; i < 4; i++)
+      *out[i] = addTile(pg, 6 + (i % 2) * 399, 6 + (i / 2) * 201, 389, 197, t[i], u[i], FONT_HUGE);
+  };
+  const char* eT[] = {"HOUSE V", "HOUSE A", "HOUSE SOC", "START V"}; const char* eU[] = {"V", "A", "", "V"};
+  Tile** eO[] = {&tHV, &tHA, &tSoc, &tSV};      grid("Electrical", eT, eU, eO);
+  const char* gT[] = {"RPM", "COOLANT", "OIL PRESS", "HOURS"};      const char* gU[] = {"", "F", "psi", "h"};
+  Tile** gO[] = {&tRpm, &tCool, &tOil, &tHrs};  grid("Engine", gT, gU, gO);
+  const char* mT[] = {"WATER", "AIR", "ENGINE RM", "FRIDGE"};       const char* mU[] = {"F", "F", "F", "F"};
+  Tile** mO[] = {&tWat, &tAir, &tEng, &tFrg};   grid("Temperature", mT, mU, mO);
+}
+
+void applyTheme() {
+  lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(th->screen), 0);
+  lv_obj_set_style_bg_color(tv, lv_color_hex(th->screen), 0);
+  lv_obj_set_style_bg_color(lv_tabview_get_content(tv), lv_color_hex(th->screen), 0);
+  for (int i = 0; i < nTiles; i++) {
+    lv_obj_set_style_bg_color(tiles[i].box, lv_color_hex(th->tile), 0);
+    lv_obj_set_style_text_color(tiles[i].title, lv_color_hex(th->title), 0);
+    lv_obj_set_style_text_color(tiles[i].val, lv_color_hex(th->value), 0);
+    lv_obj_set_style_text_color(tiles[i].unit, lv_color_hex(th->unit), 0);
+  }
+  lv_obj_set_style_bg_color(compass, lv_color_hex(th->tile), 0);
+  lv_obj_set_style_text_color(hdgLbl, lv_color_hex(th->value), 0);
+  lv_obj_set_style_text_color(hdgSub, lv_color_hex(th->title), 0);
+
+  lv_obj_t* btns = lv_tabview_get_tab_btns(tv);
+  lv_obj_set_style_bg_color(btns, lv_color_hex(th->tabBar), 0);
+  lv_obj_set_style_text_color(btns, lv_color_hex(th->title), LV_PART_ITEMS);
+  lv_obj_set_style_text_color(btns, lv_color_hex(th->value), LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_set_style_bg_color(btns, lv_color_hex(th->tabOn), LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_set_style_bg_opa(btns, LV_OPA_COVER, LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_invalidate(compass);
+}
+
+// ---- formatting ----
+void setVal(Tile* t, const Val& v, double scale, double ofs, const char* fmt) {
+  if (!v.ok()) { lv_label_set_text(t->val, "--"); return; }
+  lv_label_set_text_fmt(t->val, fmt, v.v * scale + ofs);
+}
+
+const double KN = 1.943844, DEG = 57.2957795;
+const double K2F_S = 1.8, K2F_O = -459.67;
+
+void refreshUi(lv_timer_t*) {
+  // theme (cheap check, only restyles on change)
+  const Theme* want = isNightNow() ? &DARK : &LIGHT;
+  if (want != th) { th = want; applyTheme(); }
+
+  // Boat
+  setVal(tBsp, stw.ok() ? stw : sog, KN, 0, "%.1f");
+  lv_label_set_text(tBsp->title, stw.ok() ? "BOAT SPD" : "SOG");
+  setVal(tTws, tws, KN, 0, "%.1f");
+  setVal(tDep, depth, 3.28084, 0, "%.1f");
+
+  if (twa.ok()) {
+    double a = twa.v * DEG;                                    // -180..180, negative = port
+    lv_label_set_text_fmt(tTwa->val, "%.0f\xC2\xB0", fabs(a));
+    lv_label_set_text(tTwa->unit, a < 0 ? "PORT" : "STBD");
+    lv_obj_set_style_text_color(tTwa->val, a < 0 ? RED : GREEN, 0);
+  } else {
+    lv_label_set_text(tTwa->val, "--"); lv_label_set_text(tTwa->unit, "");
+    lv_obj_set_style_text_color(tTwa->val, lv_color_hex(th->value), 0);
+  }
+
+  bool isTrue; double hdg = headingDeg(isTrue);
+  if (!isnan(hdg)) {
+    lv_label_set_text_fmt(hdgLbl, "%03.0f\xC2\xB0", fmod(hdg + 360.0, 360.0));
+    lv_label_set_text(hdgSub, isTrue ? "HDG  T" : "HDG  M");
+  } else { lv_label_set_text(hdgLbl, "--"); lv_label_set_text(hdgSub, "HDG"); }
+  lv_obj_invalidate(compass);   // redraw arrow/markers at 2 Hz
+
+  // Electrical
+  setVal(tHV, houseV, 1, 0, "%.2f");
+  setVal(tHA, houseA, 1, 0, "%.1f");
+  setVal(tSoc, houseSoc, 100, 0, "%.0f%%");
+  setVal(tSV, startV, 1, 0, "%.2f");
+
+  // Engine (revolutions are Hz in Signal K)
+  setVal(tRpm, rpmHz, 60, 0, "%.0f");
+  setVal(tCool, coolantK, K2F_S, K2F_O, "%.0f\xC2\xB0");
+  setVal(tOil, oilPa, 1.0 / 6894.76, 0, "%.0f");
+  setVal(tHrs, runS, 1.0 / 3600, 0, "%.0f");
+
+  // Temperature
+  setVal(tWat, waterK,   K2F_S, K2F_O, "%.0f\xC2\xB0");
+  setVal(tAir, airK,     K2F_S, K2F_O, "%.0f\xC2\xB0");
+  setVal(tEng, engRoomK, K2F_S, K2F_O, "%.0f\xC2\xB0");
+  setVal(tFrg, fridgeK,  K2F_S, K2F_O, "%.0f\xC2\xB0");
+}
+
+// ======================= BOARD DRIVERS (Waveshare ESP32-S3-Touch-LCD-4.3) =======================
+#define I2C_SDA 8
+#define I2C_SCL 9
+#define TOUCH_INT 4
+#define LCD_W 800
+#define LCD_H 480
+
+// CH422G IO expander: EXIO1 = touch reset, EXIO2 = backlight, EXIO3 = LCD reset, EXIO5 = USB/CAN select
+#define CH422G_MODE 0x24
+#define CH422G_OUT  0x38
+uint8_t exioState = 0;
+void exioWrite(uint8_t bit, bool on) {
+  if (on) exioState |= (1 << bit); else exioState &= ~(1 << bit);
+  Wire.beginTransmission(CH422G_OUT); Wire.write(exioState); Wire.endTransmission();
+}
+
+// GT911 touch
+uint8_t gtAddr = 0x5D;
+bool gtRead(uint16_t reg, uint8_t* buf, uint8_t n) {
+  Wire.beginTransmission(gtAddr); Wire.write(reg >> 8); Wire.write(reg & 0xFF);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom(gtAddr, n) != n) return false;
+  for (uint8_t i = 0; i < n; i++) buf[i] = Wire.read();
+  return true;
+}
+void gtWrite(uint16_t reg, uint8_t v) {
+  Wire.beginTransmission(gtAddr); Wire.write(reg >> 8); Wire.write(reg & 0xFF); Wire.write(v);
+  Wire.endTransmission();
+}
+
+esp_lcd_panel_handle_t panel = NULL;
+
+void boardInit() {
+  Wire.begin(I2C_SDA, I2C_SCL, 400000);
+
+  // expander: enable outputs, hold LCD + touch in reset, backlight off
+  Wire.beginTransmission(CH422G_MODE); Wire.write(0x01); Wire.endTransmission();
+  exioState = 0; exioWrite(1, false);
+  pinMode(TOUCH_INT, OUTPUT); digitalWrite(TOUCH_INT, LOW);   // INT low during reset -> GT911 addr 0x5D
+  delay(20);
+  exioWrite(3, true);   // LCD out of reset
+  exioWrite(1, true);   // touch out of reset
+  delay(60);
+  pinMode(TOUCH_INT, INPUT);
+  delay(50);
+  uint8_t id[4];
+  if (!gtRead(0x8140, id, 4)) { gtAddr = 0x14; }             // fall back to alternate address
+  Serial.printf("GT911 at 0x%02X\n", gtAddr);
+
+  // RGB panel
+  esp_lcd_rgb_panel_config_t cfg = {};
+  cfg.clk_src = LCD_CLK_SRC_DEFAULT;
+  cfg.timings.pclk_hz = 16 * 1000 * 1000;
+  cfg.timings.h_res = LCD_W;
+  cfg.timings.v_res = LCD_H;
+  cfg.timings.hsync_pulse_width = 4;
+  cfg.timings.hsync_back_porch = 8;
+  cfg.timings.hsync_front_porch = 8;
+  cfg.timings.vsync_pulse_width = 4;
+  cfg.timings.vsync_back_porch = 8;
+  cfg.timings.vsync_front_porch = 8;
+  cfg.timings.flags.pclk_active_neg = 1;
+  cfg.data_width = 16;
+  cfg.num_fbs = 1;
+  cfg.bounce_buffer_size_px = LCD_W * 10;   // keeps the picture stable while WiFi is busy
+  cfg.hsync_gpio_num = 46;
+  cfg.vsync_gpio_num = 3;
+  cfg.de_gpio_num = 5;
+  cfg.pclk_gpio_num = 7;
+  cfg.disp_gpio_num = -1;
+  const int data[16] = {14, 38, 18, 17, 10,        // B3..B7
+                        39, 0, 45, 48, 47, 21,     // G2..G7
+                        1, 2, 42, 41, 40};         // R3..R7
+  for (int i = 0; i < 16; i++) cfg.data_gpio_nums[i] = data[i];
+  cfg.flags.fb_in_psram = 1;
+  ESP_ERROR_CHECK(esp_lcd_new_rgb_panel(&cfg, &panel));
+  ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));
+  ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
+
+  exioWrite(2, true);   // backlight on
+}
+
+// ---- LVGL glue ----
+static lv_disp_draw_buf_t drawBuf;
+static lv_disp_drv_t dispDrv;
+static lv_indev_drv_t indevDrv;
+
+void flushCb(lv_disp_drv_t* drv, const lv_area_t* a, lv_color_t* px) {
+  esp_lcd_panel_draw_bitmap(panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1, px);
+  lv_disp_flush_ready(drv);
+}
+
+void touchCb(lv_indev_drv_t*, lv_indev_data_t* data) {
+  static int16_t lx = 0, ly = 0;
+  uint8_t st;
+  data->state = LV_INDEV_STATE_REL;
+  if (gtRead(0x814E, &st, 1) && (st & 0x80)) {
+    if ((st & 0x0F) > 0) {
+      uint8_t p[4];
+      if (gtRead(0x8150, p, 4)) {
+        lx = p[0] | (p[1] << 8); ly = p[2] | (p[3] << 8);
+        data->state = LV_INDEV_STATE_PR;
+      }
+    }
+    gtWrite(0x814E, 0);   // clear status
+  }
+  data->point.x = lx; data->point.y = ly;
+}
+
+void lvglInit() {
+  lv_init();
+  const size_t n = LCD_W * 30;   // 30-line partial buffers in internal RAM
+  lv_color_t* b1 = (lv_color_t*)heap_caps_malloc(n * sizeof(lv_color_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+  lv_color_t* b2 = (lv_color_t*)heap_caps_malloc(n * sizeof(lv_color_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+  if (!b2) { Serial.println("single draw buffer"); }
+  lv_disp_draw_buf_init(&drawBuf, b1, b2, n);
+  lv_disp_drv_init(&dispDrv);
+  dispDrv.hor_res = LCD_W; dispDrv.ver_res = LCD_H;
+  dispDrv.flush_cb = flushCb; dispDrv.draw_buf = &drawBuf;
+  lv_disp_drv_register(&dispDrv);
+  lv_indev_drv_init(&indevDrv);
+  indevDrv.type = LV_INDEV_TYPE_POINTER; indevDrv.read_cb = touchCb;
+  lv_indev_drv_register(&indevDrv);
+}
+
+// ======================= SETUP / LOOP =======================
+void setup() {
+  Serial.begin(115200);
+  delay(200);
+  Serial.println("Signal K display starting");
+
+  boardInit();
+  lvglInit();
+  buildUi();
+  applyTheme();
+  lv_timer_create(refreshUi, UPDATE_MS, NULL);   // 2 Hz
+
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);          // lower latency, steadier picture
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  WiFi.setAutoReconnect(true);
+  ws.begin(SK_HOST, SK_PORT, "/signalk/v1/stream?subscribe=none");
+  ws.onEvent(wsEvent);
+  ws.setReconnectInterval(3000);
+}
+
+void loop() {
+  static uint32_t lastLog = 0;
+  if (millis() - lastLog > 5000) {
+    lastLog = millis();
+    Serial.printf("WiFi %s  IP %s  RSSI %d\n", WiFi.isConnected() ? "up" : "down",
+                  WiFi.localIP().toString().c_str(), WiFi.RSSI());
+  }
+  ws.loop();
+  lv_timer_handler();
+  delay(2);
+}
