@@ -28,6 +28,7 @@
 
 #define USE_CUSTOM_FONTS 0
 #define DISPLAY_TEST 1      // color bars for 2 s at startup (set 0 once the display works)
+#define USE_BOUNCE_BUFFER 0 // 1 = steadier picture under heavy WiFi, but can crash when flash is written
 #if USE_CUSTOM_FONTS
 LV_FONT_DECLARE(font_big_72);
 LV_FONT_DECLARE(font_huge_110);
@@ -531,7 +532,11 @@ void boardInit() {
   cfg.timings.flags.pclk_active_neg = 1;
   cfg.data_width = 16;
   cfg.num_fbs = 1;
-  cfg.bounce_buffer_size_px = LCD_W * 10;   // keeps the picture stable while WiFi is busy
+#if USE_BOUNCE_BUFFER
+  cfg.bounce_buffer_size_px = LCD_W * 10;   // CPU copies PSRAM -> SRAM in an interrupt
+#else
+  cfg.bounce_buffer_size_px = 0;            // DMA reads the frame buffer straight from PSRAM
+#endif
   cfg.hsync_gpio_num = 46;
   cfg.vsync_gpio_num = 3;
   cfg.de_gpio_num = 5;
@@ -619,6 +624,8 @@ void setup() {
   applyTheme();
   lv_timer_create(refreshUi, UPDATE_MS, NULL);   // 2 Hz
 
+  Serial.println("Starting WiFi");
+  WiFi.persistent(false);        // don't write WiFi settings to flash on every boot
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);          // lower latency, steadier picture
   WiFi.begin(WIFI_SSID, WIFI_PASS);
@@ -626,6 +633,7 @@ void setup() {
   ws.begin(SK_HOST, SK_PORT, "/signalk/v1/stream?subscribe=none");
   ws.onEvent(wsEvent);
   ws.setReconnectInterval(3000);
+  Serial.println("Setup done");
 }
 
 void loop() {
