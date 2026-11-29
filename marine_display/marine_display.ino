@@ -604,7 +604,7 @@ const char* PAGE_NAMES[NPAGES] = {"Boat", "Electrical", "Engine", "Temperature"}
 
 lv_obj_t* pages[NPAGES];
 int curPage = 0;
-lv_obj_t *bar, *pageLbl, *dots[NPAGES], *gearBtn, *linkIcon;
+lv_obj_t *bar, *pageLbl, *dots[NPAGES], *gearBtn, *linkIcon, *canIcon;
 lv_obj_t *compass, *hdgBox, *hdgLbl, *hdgSub, *twdBox;
 Tile twdT;   // TWD readout inside the compass (not in tiles[], styled separately)
 
@@ -916,20 +916,49 @@ void buildPages() {
   lv_obj_set_style_text_font(linkIcon, &lv_font_montserrat_22, 0);
   lv_obj_align(linkIcon, LV_ALIGN_RIGHT_MID, -84, 0);
   lv_label_set_text(linkIcon, "");
+
+  // CAN bus icon: a backbone with three drop cables and nodes, drawn from small rectangles
+  canIcon = lv_obj_create(bar);
+  lv_obj_remove_style_all(canIcon);
+  lv_obj_set_size(canIcon, 34, 24);
+  lv_obj_clear_flag(canIcon, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+  auto part = [](lv_obj_t* p, int x, int y, int w, int h, int r) {
+    lv_obj_t* o = lv_obj_create(p);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_pos(o, x, y); lv_obj_set_size(o, w, h);
+    lv_obj_set_style_radius(o, r, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE);
+  };
+  part(canIcon, 0, 3, 34, 4, 2);                       // backbone
+  for (int i = 0; i < 3; i++) {
+    int x = 4 + i * 11;
+    part(canIcon, x + 1, 6, 3, 9, 0);                  // drop cable
+    part(canIcon, x - 2, 15, 9, 8, 2);                 // device
+  }
+  lv_obj_add_flag(canIcon, LV_OBJ_FLAG_HIDDEN);
 }
 
 void updateLinkIcon() {
   uint32_t now = millis();
   bool flowing = lastRxMs && now - lastRxMs < 3000;
   lv_color_t c;
-  if (cfgSource == SRC_CAN) {
-    lv_label_set_text(linkIcon, "N2K");
-    c = flowing ? GREEN : RED;
-  } else {
-    lv_label_set_text(linkIcon, LV_SYMBOL_WIFI " SK");
-    c = flowing ? GREEN : (skConnected ? AMBER : RED);
+  bool can = cfgSource == SRC_CAN;
+  if (can) c = flowing ? GREEN : RED;
+  else     c = flowing ? GREEN : (skConnected ? AMBER : RED);
+  static int8_t shown = -1;                            // re-layout only when the source changes
+  if (shown != can) {
+    shown = can;
+    lv_label_set_text(linkIcon, can ? "N2K" : LV_SYMBOL_WIFI " SK");
+    if (can) {
+      lv_coord_t w = lv_txt_get_width("N2K", 3, &lv_font_montserrat_22, 0, LV_TEXT_FLAG_NONE);
+      lv_obj_align(canIcon, LV_ALIGN_RIGHT_MID, -84 - w - 8, 0);
+      lv_obj_clear_flag(canIcon, LV_OBJ_FLAG_HIDDEN);
+    } else lv_obj_add_flag(canIcon, LV_OBJ_FLAG_HIDDEN);
   }
   lv_obj_set_style_text_color(linkIcon, c, 0);
+  for (uint32_t i = 0; i < lv_obj_get_child_cnt(canIcon); i++)
+    lv_obj_set_style_bg_color(lv_obj_get_child(canIcon, i), c, 0);
 }
 
 // ======================= UI: Setup screen (gear) =======================

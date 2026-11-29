@@ -50,7 +50,7 @@ A touch-screen boat instrument display for the **Waveshare ESP32-S3-Touch-LCD-4.
   - green: data is flowing
   - amber: connected but no data
   - red: no connection
-  The WiFi build shows a WiFi symbol with "SK"; the CAN build shows "N2K".
+  The WiFi build shows a WiFi symbol with "SK"; the CAN build shows a bus icon (backbone with drops) with "N2K".
 - **Auto-reconnect to Signal K.** The WebSocket runs on its own task with a 5 s ping heartbeat and a 15 s no-data watchdog. Restarting or power-cycling the Signal K server recovers by itself (about 10–20 s), and the touch screen stays responsive while it retries.
 - **Self-contained drivers** for the RGB panel (esp_lcd), the GT911 touch controller, and the CH422G expander. No Waveshare demo code is needed.
 
