@@ -11,9 +11,9 @@ def look_at(eye, target, up=(0, 0, 1)):
     u = np.cross(r, f)
     return f, r, u
 
-def render(f, eye, target, W=900, H=650, fov=32, bg=(245, 246, 248), color=(70, 80, 92), colorf=None):
+def render(f, eye, target, W=900, H=650, fov=32, bg=(245, 246, 248), color=(70, 80, 92), colorf=None, upv=(0, 0, 1)):
     eye = np.array(eye, float)
-    fw, rt, up = look_at(eye, target)
+    fw, rt, up = look_at(eye, target, upv)
     t = np.tan(np.radians(fov) / 2)
     xs = (np.arange(W) - W / 2 + 0.5) / (H / 2) * t
     ys = -(np.arange(H) - H / 2 + 0.5) / (H / 2) * t
@@ -22,7 +22,7 @@ def render(f, eye, target, W=900, H=650, fov=32, bg=(245, 246, 248), color=(70, 
     d = (d / np.linalg.norm(d, axis=-1, keepdims=True)).reshape(-1, 3)
     n = d.shape[0]
     dist = np.zeros(n); alive = np.ones(n, bool); hit = np.zeros(n, bool)
-    for _ in range(900):
+    for _ in range(1200):
         idx = np.nonzero(alive)[0]
         if not len(idx): break
         p = eye + d[idx] * dist[idx, None]
@@ -30,7 +30,7 @@ def render(f, eye, target, W=900, H=650, fov=32, bg=(245, 246, 248), color=(70, 
         dist[idx] += np.maximum(s * 0.8, 0.15)
         h = s < 0.003
         hit[idx[h]] = True; alive[idx[h]] = False
-        alive[idx[dist[idx] > 600]] = False
+        alive[idx[dist[idx] > 3000]] = False
     img = np.tile(np.array(bg, float), (n, 1))
     idx = np.nonzero(hit)[0]
     p = eye + d[idx] * dist[idx, None]

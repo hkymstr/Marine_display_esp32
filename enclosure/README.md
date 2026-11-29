@@ -1,4 +1,54 @@
-# Waterproof enclosure: Waveshare ESP32-S3-Touch-LCD-4.3
+# NavPod-style dual enclosure (two displays side by side)
+
+![Dual pod preview](pod_dual_preview.png)
+
+![Side section](pod_section.png)
+
+STLs: `pod_dual_stl.zip` (housing, back, gasket, front cover, visor; meshed at 0.3 mm).
+
+**Size:** 253.4 × 94.4 × 40 mm (18 mm front housing plus a 22 mm contoured back). With the visor and front cover on, it's about 264 × 105 mm and sticks out 40 mm further forward at the top.
+
+| Part | File | Print | Material |
+|---|---|---|---|
+| Front housing | `pod_dual_housing.stl` | front face down | ASA / PETG |
+| Contoured back shell | `pod_dual_back.stl` | back face down, no supports (the curve rolls into a 45° slope) | ASA / PETG |
+| Gasket | `pod_dual_gasket.stl` | flat | TPU 95A (or 2.0 mm silicone O-ring cord) |
+| Front cover | `pod_dual_front_cover.stl` | face down | ASA / PETG |
+| Sun visor | `pod_dual_visor.stl` | lying on its top face (as exported) | ASA / PETG |
+
+**Print bed:** every part fits a 256 × 256 mm bed (Bambu X1/P1/A1 and similar). The housing and back (253.4 mm) fit straight. The front cover (258 × 99 mm) and the visor (264 × 58 mm, lying on its top) fit diagonally.
+
+## How it goes together
+
+- **Housing:** two window pockets with corner locators, a gasket groove in the rear rim, and 8 × M3 heat-set inserts (4 corners plus 2 along each long edge).
+- **Back shell:**
+  - The 8 screws go in from the back, through counterbores sunk into the curved surface (like the NavPod).
+  - Use **M3 × 12** socket heads.
+  - Eight pressure posts, two per display corner pair, hold the displays against the windows. Put 3 mm foam on their ends.
+- **Back face, flat area 226 × 67 mm:**
+  - PG7 cable gland in the centre, for one 12 V + NMEA 2000 drop that feeds both displays.
+  - A USB-C bulkhead pilot behind each display; drill only if you want to program without opening the case.
+  - RAM/AMPS M4 insert pattern.
+- **Front cover:** snaps over the front of the housing. A 0.5 mm rib inside the 7 mm skirt clicks into a V-groove around the housing.
+- **Visor:**
+  - Top hood plus tapered sides; open at the bottom.
+  - Slides on from the front.
+  - Fixed with two **M3 thumbscrews** through its ends into blind M3 × 3 heat-set inserts. The inserts sit in internal pads behind the housing's end walls, so the wall is never pierced and the outside stays flush.
+  - Spacer pads inside the visor bridge the gap that clears the front cover, so the cover goes on and off with the visor in place.
+
+## Building other layouts
+
+`pod_enclosure.py` takes `--layout single|side|stacked`. Parameters (housing depth, back-shell height and curve radius, visor hood depth, snap fit) are at the top of the file. `build_enclosure.py` holds the shared display parameters, including `MODULE_T` and `WINDOW_T`.
+
+```
+git clone https://github.com/fogleman/sdf sdflib
+python3 pod_enclosure.py --layout side            # all parts
+python3 pod_enclosure.py --layout side visor      # one part
+```
+
+---
+
+# Original single-display enclosure (flat back)
 
 A 3D-printable, gasketed housing for the marine display, with a protective front window.
 
