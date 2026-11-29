@@ -122,3 +122,16 @@ From Waveshare's docs, and confirmed on hardware:
 1. Run a **serial counter sketch** first (prints 1–10). It proves the port, the CDC setting, and the upload path before the display is involved.
 2. **Color-bar test** straight to the panel (`DISPLAY_TEST 1` in `marine_display`). It proves PSRAM, pins, and timing before LVGL.
 3. Then LVGL, then WiFi, then data, with a `Serial.println` at each stage so a crash points at the step that failed.
+
+## Signal K didn't reconnect after the server was power-cycled
+
+**Symptom:** Setup said "Signal K connected", but no data came in until the display was reset.
+
+**Cause:** when the Pi loses power, it never sends a TCP close. The ESP32's socket stays half-open, and `WebSocketsClient` only reconnects when it sees the socket close, so it waits forever. A second problem: while the server is down, each reconnect attempt blocks in `connect()` for up to 5 s (`WEBSOCKETS_TCP_TIMEOUT`). If that runs in `loop()`, the UI freezes.
+
+**Fix:**
+- `ws.enableHeartbeat(5000, 3000, 2)` pings every 5 s and drops the link after two missed pongs. Signal K answers pings automatically.
+- A watchdog forces `ws.disconnect()` if the link has been connected for 15 s with no frames.
+- The WebSocket runs in its own FreeRTOS task on core 0, so blocking connects never touch the UI. A mutex guards the shared readings.
+- `ws.sendPing()` on every connect, so the heartbeat state starts fresh. The library only resets its pong counters in `begin()`.
+- Setup status and the bar icon now report "data flowing" separately from "connected".

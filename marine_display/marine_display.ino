@@ -138,7 +138,14 @@ double gpsUnix = NAN; uint32_t gpsT = 0;     // UTC seconds since 1970, and when
 double posLat = NAN, posLon = NAN; uint32_t posT = 0;
 char sunState[12] = ""; uint32_t sunT = 0;   // Signal K environment.sun (derived-data plugin)
 volatile uint32_t msgCount = 0;              // Signal K deltas or NMEA 2000 messages
-bool skConnected = false;
+volatile uint32_t lastRxMs = 0;              // millis() of the last message from either source
+volatile bool skConnected = false;
+volatile uint32_t skConnMs = 0;              // when the WebSocket last connected
+// Requests from the UI to the network task (the WebSocket runs on its own task so a
+// blocking reconnect attempt can never freeze the touch screen)
+volatile bool netReconnect = false, netResubscribe = false;
+SemaphoreHandle_t dataMux;                   // guards the Val readings between tasks
+const uint32_t SK_STALL_MS = 15000;          // connected but silent this long -> force a reconnect
 
 static inline double wrapPi(double a) { while (a > M_PI) a -= 2 * M_PI; while (a < -M_PI) a += 2 * M_PI; return a; }
 
@@ -237,9 +244,11 @@ void skSubscribe() {
 void skDelta(uint8_t* payload, size_t len) {
   JsonDocument doc;
   if (deserializeJson(doc, payload, len)) return;
+  lastRxMs = millis();                       // any frame (hello, delta) proves the link is alive
   JsonArray updates = doc["updates"];
   if (updates.isNull()) return;
   msgCount++;
+  xSemaphoreTake(dataMux, portMAX_DELAY);
   for (JsonObject u : updates) {
     for (JsonObject v : u["values"].as<JsonArray>()) {
       const char* p = v["path"];
@@ -262,10 +271,16 @@ void skDelta(uint8_t* payload, size_t len) {
         if (!strcmp(p, subs[i].path)) { setV(*subs[i].val, v["value"].as<double>()); break; }
     }
   }
+  xSemaphoreGive(dataMux);
 }
 
 void wsEvent(WStype_t type, uint8_t* payload, size_t len) {
-  if (type == WStype_CONNECTED) { skConnected = true; Serial.println("Signal K connected"); skSubscribe(); }
+  if (type == WStype_CONNECTED) {
+    skConnected = true; skConnMs = millis(); lastRxMs = 0;
+    Serial.println("Signal K connected");
+    ws.sendPing();                           // start the heartbeat clock fresh on every new link
+    skSubscribe();
+  }
   else if (type == WStype_DISCONNECTED) { if (skConnected) Serial.println("Signal K disconnected"); skConnected = false; }
   else if (type == WStype_TEXT) skDelta(payload, len);
 }
@@ -276,6 +291,27 @@ void wifiConnect() {
   WiFi.disconnect();
   if (cfgSsid[0]) WiFi.begin(cfgSsid, cfgPass);
   ws.begin(cfgHost, cfgPort, "/signalk/v1/stream?subscribe=none");
+  // Ping every 5 s; drop the link if 2 pongs in a row don't come back within 3 s. This is
+  // what catches a Signal K server that was power-cycled: the old TCP socket never gets a
+  // proper close, so without pings the library would think it's still connected forever.
+  ws.enableHeartbeat(5000, 3000, 2);
+}
+
+// Network task: owns the WebSocket. Runs on core 0 next to the WiFi stack.
+void netTask(void*) {
+  for (;;) {
+    if (netReconnect) { netReconnect = false; wifiConnect(); }
+    if (netResubscribe) { netResubscribe = false; if (skConnected) skSubscribe(); }
+    ws.loop();
+    // Belt and braces: connected but no frames at all for 15 s -> drop and reconnect.
+    uint32_t now = millis();
+    if (skConnected && now - skConnMs > SK_STALL_MS && now - lastRxMs > SK_STALL_MS) {
+      Serial.println("Signal K: no data for 15 s, reconnecting");
+      ws.disconnect();
+      skConnected = false;
+    }
+    vTaskDelay(pdMS_TO_TICKS(2));
+  }
 }
 
 // ======================= NMEA 2000 (CAN) =======================
@@ -322,6 +358,7 @@ tNMEA2000_twai NMEA2000(CAN_TX_PIN, CAN_RX_PIN);
 
 void HandleN2k(const tN2kMsg& m) {
   msgCount++;
+  lastRxMs = millis();
   unsigned char sid, inst; double a, b;
   switch (m.PGN) {
     case 127250: {  // heading
@@ -567,7 +604,7 @@ const char* PAGE_NAMES[NPAGES] = {"Boat", "Electrical", "Engine", "Temperature"}
 
 lv_obj_t* pages[NPAGES];
 int curPage = 0;
-lv_obj_t *bar, *pageLbl, *dots[NPAGES], *gearBtn;
+lv_obj_t *bar, *pageLbl, *dots[NPAGES], *gearBtn, *linkIcon;
 lv_obj_t *compass, *hdgBox, *hdgLbl, *hdgSub, *twdBox;
 Tile twdT;   // TWD readout inside the compass (not in tiles[], styled separately)
 
@@ -873,6 +910,26 @@ void buildPages() {
     lv_obj_clear_flag(dots[i], LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_align(dots[i], LV_ALIGN_CENTER, (i - (NPAGES - 1) / 2.0f) * 24, 0);
   }
+  // Link status, left of the gear: green = data flowing, amber = connected but no data,
+  // red = no connection
+  linkIcon = lv_label_create(bar);
+  lv_obj_set_style_text_font(linkIcon, &lv_font_montserrat_22, 0);
+  lv_obj_align(linkIcon, LV_ALIGN_RIGHT_MID, -84, 0);
+  lv_label_set_text(linkIcon, "");
+}
+
+void updateLinkIcon() {
+  uint32_t now = millis();
+  bool flowing = lastRxMs && now - lastRxMs < 3000;
+  lv_color_t c;
+  if (cfgSource == SRC_CAN) {
+    lv_label_set_text(linkIcon, "N2K");
+    c = flowing ? GREEN : RED;
+  } else {
+    lv_label_set_text(linkIcon, LV_SYMBOL_WIFI " SK");
+    c = flowing ? GREEN : (skConnected ? AMBER : RED);
+  }
+  lv_obj_set_style_text_color(linkIcon, c, 0);
 }
 
 // ======================= UI: Setup screen (gear) =======================
@@ -926,7 +983,7 @@ void onRate(lv_event_t* e) {
   if (id > 3) return;
   cfgRate = id;
   lv_timer_set_period(refreshTimer, RATE_MS[cfgRate]);
-  if (cfgSource == SRC_WIFI && skConnected) skSubscribe();   // ask Signal K for the new rate
+  if (cfgSource == SRC_WIFI) netResubscribe = true;          // ask Signal K for the new rate
   saveSettings();
 }
 void onMode(lv_event_t* e) {
@@ -950,7 +1007,7 @@ void onSave(lv_event_t*) {
     delay(800);
     ESP.restart();
   }
-  if (cfgSource == SRC_WIFI) { wifiConnect(); lv_label_set_text(statusLbl, "Saved. Connecting..."); }
+  if (cfgSource == SRC_WIFI) { netReconnect = true; lv_label_set_text(statusLbl, "Saved. Connecting..."); }
   else lv_label_set_text(statusLbl, "Saved.");
 }
 
@@ -1156,6 +1213,8 @@ const double KN = 1.943844, DEG = 57.2957795, K2F_S = 1.8, K2F_O = -459.67, PA_T
 const char* DEGS = "\xC2\xB0";
 
 void refreshUi(lv_timer_t*) {
+  updateLinkIcon();
+  xSemaphoreTake(dataMux, portMAX_DELAY);
   const Theme* want = wantDark() ? &DARK : &LIGHT;
   if (want != th) { th = want; applyTheme(); }
 
@@ -1198,6 +1257,7 @@ void refreshUi(lv_timer_t*) {
   setVal(tHum,  humidity,   100,   0,     0, "");
   setVal(tPres, pressurePa, PA_TO_INHG, 0, 2, "");
   setVal(tWat,  waterK,     K2F_S, K2F_O, 0, DEGS);
+  xSemaphoreGive(dataMux);
 
   // Setup status line (once a second, only while Setup is open)
   static uint32_t lastStatus = 0, lastCount = 0;
@@ -1208,7 +1268,8 @@ void refreshUi(lv_timer_t*) {
       lv_label_set_text_fmt(statusLbl, "NMEA 2000: %lu msg/s on CAN (GPIO %d/%d)", (unsigned long)rate, CAN_TX_PIN, CAN_RX_PIN);
     else if (WiFi.isConnected())
       lv_label_set_text_fmt(statusLbl, "WiFi: %s  (%d dBm)\nSignal K %s:%u  %s", WiFi.localIP().toString().c_str(),
-                            WiFi.RSSI(), cfgHost, cfgPort, skConnected ? "connected" : "not connected");
+                            WiFi.RSSI(), cfgHost, cfgPort,
+                            !skConnected ? "not connected" : (millis() - lastRxMs < 3000 ? "connected, data flowing" : "connected, NO DATA"));
     else
       lv_label_set_text_fmt(statusLbl, "WiFi: not connected to '%s'", cfgSsid);
   }
@@ -1225,6 +1286,7 @@ void startSource() {
     ws.onEvent(wsEvent);
     ws.setReconnectInterval(3000);
     wifiConnect();
+    xTaskCreatePinnedToCore(netTask, "net", 8192, NULL, 1, NULL, 0);
   } else {
     Serial.println("Source: NMEA 2000 / CAN");
     WiFi.mode(WIFI_OFF);
@@ -1240,6 +1302,7 @@ void startSource() {
 }
 
 void setup() {
+  dataMux = xSemaphoreCreateMutex();
   Serial.begin(115200);
   delay(1500);
   Serial.println("Marine display starting");
@@ -1257,8 +1320,7 @@ void setup() {
 }
 
 void loop() {
-  if (cfgSource == SRC_WIFI) ws.loop();
-  else {
+  if (cfgSource == SRC_CAN) {
     NMEA2000.ParseMessages();
     static uint32_t lastBus = 0;
     if (millis() - lastBus > 1000) { lastBus = millis(); NMEA2000.checkBus(); }
@@ -1267,8 +1329,9 @@ void loop() {
   if (millis() - lastLog > 5000) {
     lastLog = millis();
     if (cfgSource == SRC_WIFI)
-      Serial.printf("WiFi %s  IP %s  RSSI %d  SK %s\n", WiFi.isConnected() ? "up" : "down",
-                    WiFi.localIP().toString().c_str(), WiFi.RSSI(), skConnected ? "connected" : "--");
+      Serial.printf("WiFi %s  IP %s  RSSI %d  SK %s  last data %lus ago\n", WiFi.isConnected() ? "up" : "down",
+                    WiFi.localIP().toString().c_str(), WiFi.RSSI(), skConnected ? "connected" : "--",
+                    lastRxMs ? (unsigned long)((millis() - lastRxMs) / 1000) : 0UL);
     else
       Serial.printf("CAN messages so far: %lu\n", (unsigned long)msgCount);
   }
